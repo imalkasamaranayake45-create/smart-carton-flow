@@ -1,0 +1,1431 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>SMART CARTON FLOW — Control Tower</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Inter:wght@400;500;600;700&display=display" rel="stylesheet" />
+  <script src="./vendor/tailwind.js"></script>
+  <script src="./vendor/react.min.js"></script>
+  <script src="./vendor/react-dom.min.js"></script>
+  <script src="./vendor/htm.min.js"></script>
+  <style>
+    :root { color-scheme: dark; --base:#070B12; --card:#0E1624; --hairline:#1E293B; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--base); color: #edf4ff; font-family: Inter, system-ui, sans-serif; }
+    h1,h2,h3,.cond { font-family: "Barlow Condensed", sans-serif; }
+    .grid-bg {
+      background-image: linear-gradient(rgba(148,163,184,.035) 1px, transparent 1px), linear-gradient(90deg, rgba(148,163,184,.035) 1px, transparent 1px);
+      background-size: 28px 28px;
+    }
+    .glass { background: linear-gradient(145deg, rgba(14,22,36,.98), rgba(14,22,36,.94)); border: 1px solid var(--hairline); box-shadow: 0 14px 38px rgba(0,0,0,.22); }
+    .card { border-radius: 14px; }
+    .control { min-height: 42px; width: 100%; border-radius: 9px; border: 1px solid #3a4a5d; background: #0b121c; padding: 9px 11px; outline: none; }
+    .control:focus { border-color: #38bdf8; box-shadow: 0 0 0 3px rgba(56,189,248,.12); }
+    .btn { min-height: 42px; border-radius: 9px; border: 1px solid rgba(148,163,184,.16); background: #253449; display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 8px 12px; font-weight: 700; transition: .18s ease; }
+    .btn:hover { filter: brightness(1.12); transform: translateY(-1px); }
+    .btn:disabled { opacity: .38; cursor: not-allowed; transform: none; }
+    .chip { min-height: 40px; border: 1px solid #405266; border-radius: 999px; padding: 7px 10px; transition: .16s ease; }
+    .chip.active { border-color: #38bdf8; background: #075985; }
+    .glow-red { box-shadow: 0 0 22px rgba(239,68,68,.24); }
+    .glow-amber { box-shadow: 0 0 22px rgba(245,158,11,.16); }
+    .blink { animation: blink 1s step-end infinite; }
+    @keyframes blink { 50% { opacity: .28; } }
+    .route-flow { animation: routeFlow 2.4s linear infinite; }
+    @keyframes routeFlow { 0%,100% { stroke-dashoffset: 24 } 50% { stroke-dashoffset: 0 } }
+    .carton-sprite { animation: cartonMove 8s linear infinite; offset-path:path("M70,90 H700"); }
+    @keyframes cartonMove { 0% { offset-distance:0%; } 100% { offset-distance:100%; } }
+    .agv-sprite { animation: agvMove 6s ease-in-out infinite; }
+    @keyframes agvMove { 0%,12% { transform:translateX(0) } 48%,62% { transform:translateX(430px) } 88%,100% { transform:translateX(0) } }
+    .agv-flow-active { animation: agvForward 4s linear infinite; }
+    @keyframes agvForward { from { transform:translateX(-8px) } to { transform:translateX(420px) } }
+    .agv-flow-paused { animation:none; }
+    .busy-beacon { animation: busyBeacon .8s ease-in-out infinite; }
+    @keyframes busyBeacon { 0%,100% { box-shadow:0 0 8px rgba(250,204,21,.35) } 50% { box-shadow:0 0 22px rgba(250,204,21,.9) } }
+    .hold-pulse { animation: holdPulse 1s ease-in-out infinite; }
+    @keyframes holdPulse { 0%,100% { opacity:.55 } 50% { opacity:1 } }
+    .submitted-action { background:#1e293b !important; color:#94a3b8 !important; border-color:#334155 !important; cursor:not-allowed !important; opacity:.75; box-shadow:none !important; transform:none !important; }
+    .submitted-pill { display:inline-flex; align-items:center; border-radius:9999px; background:#1e293b; color:#94a3b8; border:1px solid #334155; padding:2px 7px; font-size:10px; line-height:16px; }
+    .stage-active-ring { animation: stageRing 1.2s ease-out infinite; }
+    @keyframes stageRing { 0% { filter:drop-shadow(0 0 0 rgba(56,189,248,.8)); } 70% { filter:drop-shadow(0 0 10px rgba(56,189,248,.9)); } 100% { filter:drop-shadow(0 0 0 rgba(56,189,248,.2)); } }
+    .traffic-bulb { height:16px;width:16px;border-radius:50%;opacity:.26;border:1px solid #1E293B }
+    .traffic-bulb.active { opacity:1;box-shadow:0 0 14px var(--bulb-glow) }
+    .toast-in { animation: toast-in .28s ease-out; }
+    @keyframes toast-in { from { transform: translateX(28px); opacity: 0 } }
+    .bell-pulse { animation: bellPulse .75s ease-out 2; }
+    @keyframes bellPulse { 0%,100% { transform:rotate(0); box-shadow:0 0 0 rgba(239,68,68,0) } 25% { transform:rotate(-10deg); box-shadow:0 0 14px rgba(239,68,68,.55) } 75% { transform:rotate(10deg); box-shadow:0 0 14px rgba(239,68,68,.55) } }
+    @media print {
+      header, .no-print, .toast-layer { display: none !important; }
+      body { background: white; color: black; }
+      .glass { background: white; border: 1px solid #aaa; box-shadow: none; }
+      .card { break-inside: avoid; }
+    }
+    @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+
+    /* Local layout fallbacks: keep the control tower usable if Tailwind CDN is slow or unavailable. */
+    .min-h-screen{min-height:100vh}.min-h-\[260px\]{min-height:260px}
+    .flex{display:flex}.grid{display:grid}.block{display:block}.relative{position:relative}.absolute{position:absolute}.sticky{position:sticky}.fixed{position:fixed}
+    .flex-wrap{flex-wrap:wrap}.items-center{align-items:center}.items-end{align-items:flex-end}.items-start{align-items:flex-start}.justify-center{justify-content:center}.justify-between{justify-content:space-between}
+    .grid-cols-2{grid-template-columns:repeat(2,minmax(0,1fr))}.grid-cols-3{grid-template-columns:repeat(3,minmax(0,1fr))}.grid-cols-4{grid-template-columns:repeat(4,minmax(0,1fr))}.grid-cols-6{grid-template-columns:repeat(6,minmax(0,1fr))}
+    .w-full{width:100%}.max-w-2xl{max-width:42rem}.max-w-xl{max-width:36rem}.mx-auto{margin-left:auto;margin-right:auto}.mr-auto{margin-right:auto}.ml-auto{margin-left:auto}
+    .gap-2{gap:.5rem}.gap-3{gap:.75rem}.gap-4{gap:1rem}.p-2{padding:.5rem}.p-3{padding:.75rem}.p-4{padding:1rem}.p-5{padding:1.25rem}.p-6{padding:1.5rem}.px-2{padding-left:.5rem;padding-right:.5rem}.px-3{padding-left:.75rem;padding-right:.75rem}.px-4{padding-left:1rem;padding-right:1rem}.py-1{padding-top:.25rem;padding-bottom:.25rem}.py-2{padding-top:.5rem;padding-bottom:.5rem}.py-3{padding-top:.75rem;padding-bottom:.75rem}.py-6{padding-top:1.5rem;padding-bottom:1.5rem}
+    .mt-1{margin-top:.25rem}.mt-2{margin-top:.5rem}.mt-3{margin-top:.75rem}.mt-4{margin-top:1rem}.mt-5{margin-top:1.25rem}.mt-6{margin-top:1.5rem}.mb-2{margin-bottom:.5rem}.mb-3{margin-bottom:.75rem}.mb-4{margin-bottom:1rem}.mb-6{margin-bottom:1.5rem}.mr-2{margin-right:.5rem}
+    .text-xs{font-size:.75rem}.text-sm{font-size:.875rem}.text-xl{font-size:1.25rem}.text-2xl{font-size:1.5rem}.text-3xl{font-size:1.875rem}.text-4xl{font-size:2.25rem}.text-5xl{font-size:3rem}.text-6xl{font-size:3.75rem}.font-bold{font-weight:700}.font-semibold{font-weight:600}.text-left{text-align:left}.text-right{text-align:right}.text-center{text-align:center}
+    .text-slate-100{color:#f1f5f9}.text-slate-300{color:#cbd5e1}.text-slate-400{color:#94a3b8}.text-sky-300{color:#7dd3fc}.text-sky-400{color:#38bdf8}.text-red-300{color:#fca5a5}.text-red-400{color:#f87171}.text-amber-300{color:#fcd34d}.text-green-400{color:#4ade80}.text-white{color:#fff}
+    .bg-sky-900\/80{background:rgba(12,74,110,.8)}.bg-slate-800{background:#1e293b}.bg-slate-950{background:#020617}.rounded{border-radius:.25rem}.rounded-lg{border-radius:.5rem}.rounded-xl{border-radius:.75rem}.rounded-full{border-radius:9999px}.border{border:1px solid rgba(148,163,164,.16)}.border-sky-500\/30{border-color:rgba(14,165,233,.3)}.border-slate-700\/60{border-color:rgba(51,65,85,.6)}
+    .top-3{top:.75rem}.right-0{right:0}.right-4{right:1rem}.bottom-4{bottom:1rem}.z-30{z-index:30}.z-50{z-index:50}.overflow-auto{overflow:auto}.overflow-hidden{overflow:hidden}.overflow-x-auto{overflow-x:auto}
+    .leading-none{line-height:1}.tabular-nums{font-variant-numeric:tabular-nums}.whitespace-pre-wrap{white-space:pre-wrap}.opacity-40{opacity:.4}.opacity-45{opacity:.45}.opacity-60{opacity:.6}.pointer-events-none{pointer-events:none}.cursor-not-allowed{cursor:not-allowed}
+    .ring-2{box-shadow:0 0 0 2px #38bdf8}.ring-sky-400{box-shadow:0 0 0 2px #38bdf8}
+    .\!bg-sky-700{background:#0369a1!important}.\!border-sky-400{border-color:#38bdf8!important}.\!bg-orange-700{background:#c2410c!important}.\!bg-red-700{background:#b91c1c!important}.\!bg-green-700{background:#15803d!important}.\!bg-amber-700{background:#b45309!important}.w-\[min\(360px\2c calc\(100vw-32px\)\]{width:min(360px,calc(100vw - 32px))}
+    @media(min-width:640px){.sm\:grid-cols-2{grid-template-columns:repeat(2,minmax(0,1fr))}}
+    @media(min-width:768px){.md\:grid-cols-3{grid-template-columns:repeat(3,minmax(0,1fr))}.md\:grid-cols-4{grid-template-columns:repeat(4,minmax(0,1fr))}.md\:p-5{padding:1.25rem}.md\:text-2xl{font-size:1.5rem}.md\:text-6xl{font-size:3.75rem}}
+    @media(min-width:1024px){.lg\:grid-cols-2{grid-template-columns:repeat(2,minmax(0,1fr))}.lg\:grid-cols-5{grid-template-columns:repeat(5,minmax(0,1fr))}}
+    @media(min-width:1280px){.xl\:grid-cols-3{grid-template-columns:repeat(3,minmax(0,1fr))}.xl\:grid-cols-6{grid-template-columns:repeat(6,minmax(0,1fr))}}
+  </style>
+</head>
+<body class="grid-bg">
+  <div id="root"></div>
+  <script>
+    const { useState, useEffect, useRef } = React;
+    const h = htm.bind(React.createElement);
+    const I = new Proxy({}, {
+      get: () => function IconFallback() { return null; }
+    });
+
+    const STATUS = {
+      IDLE: { color:'#64748B', label:'Idle / Unassigned' },
+      YELLOW: { color:'#FACC15', label:'Waiting for Cut / RM' },
+      BLUE: { color:'#38BDF8', label:'Packing in Progress' },
+      ORANGE:{ color:'#FB923C', label:'AQL Audit Requested' },
+      GREEN: { color:'#22C55E', label:'AQL Passed / Ready for AGV' },
+      RED: { color:'#EF4444', label:'AQL Failed / SLA Breach' },
+      PURPLE:{ color:'#A855F7', label:'QCO Active' }
+    };
+    const ROLE_META = {
+      TL:{name:'Module Team Leader', pin:'1111', code:'MODULE_TL'},
+      CUT:{name:'Cutting', pin:'2222', code:'CUTTING'},
+      RM:{name:'RM Store', pin:'3333', code:'RM_STORE'},
+      QA:{name:'Quality AQL', pin:'4444', code:'QUALITY_AQL'},
+      AGV:{name:'Traveler AGV', pin:'5555', code:'TRAVELER'},
+      MECH:{name:'Mechanic', pin:'6666', code:'MECHANIC'},
+      BOND:{name:'Bonding', pin:'7777', code:'BONDING'},
+      SAW:{name:'SAW', pin:'8888', code:'SAW'},
+      DASH:{name:'Dashboard', pin:'9999', code:'DASHBOARD'}
+    };
+    const BRAND_OPTIONS=['MeUndies',"Victoria's Secret",'Tommy John','Wacoal','Calvin Klein','Other'];
+    const SECTION_OPTIONS=['Section 1','Section 2','Section 3','Section 4'];
+    const MODULE_IDS=Array.from({length:76},(_,i)=>`LC${String(i+1).padStart(3,'0')}`);
+    const safeArray=v=>Array.isArray(v)?v:[];
+    const aqlKey=(shift,moduleId,section='')=>`smartCartonAql:${shift}:${moduleId}:${section||''}`;
+    const agvStorageKey='smartCartonAgvFlowState';
+    const completedStorageKey='smartCartonCompletedActions';
+    const dailyTargetStorageKey='smartCartonDailyTargets';
+    function loadDailyTargets() {
+      try{
+        const saved=JSON.parse(localStorage.getItem(dailyTargetStorageKey)||'{}');
+        return saved&&typeof saved==='object'?saved:{};
+      }catch{return {};}
+    }
+    function persistDailyTargets(targets) {
+      try{localStorage.setItem(dailyTargetStorageKey,JSON.stringify(targets||{}));}catch{}
+    }
+    function completedKey(shift,moduleId,actionKey){return `${shift||''}:${moduleId||''}:${actionKey||''}`;}
+    function isCompleted(s,shift,moduleId,actionKey){
+      return safeArray(s?.completedActions).includes(completedKey(shift,moduleId,actionKey));
+    }
+    function markCompleted(setS,shift,moduleId,actionKey){
+      setS(p=>{
+        const nextKeys=safeArray(p?.completedActions).filter(k=>k!==completedKey(shift,moduleId,actionKey));
+        nextKeys.push(completedKey(shift,moduleId,actionKey));
+        try{localStorage.setItem(completedStorageKey,JSON.stringify(nextKeys));}catch{}
+        return {...p,completedActions:nextKeys};
+      });
+    }
+    function clearCompleted(setS,shift,moduleId,actionKeys=[]){
+      setS(p=>{
+        const remove=new Set(actionKeys.map(k=>completedKey(shift,moduleId,k)));
+        const nextKeys=safeArray(p?.completedActions).filter(k=>!remove.has(k));
+        try{localStorage.setItem(completedStorageKey,JSON.stringify(nextKeys));}catch{}
+        return {...p,completedActions:nextKeys};
+      });
+    }
+    function loadAgvFlowState() {
+      return {
+        'Shift A':{status:'ACTIVE_FLOW',arrivedCount:0,reason:'',updatedAt:null},
+        'Shift B':{status:'ACTIVE_FLOW',arrivedCount:0,reason:'',updatedAt:null}
+      };
+    }
+    function persistAgvFlowState(state) {
+      try{localStorage.setItem(agvStorageKey,JSON.stringify(state||{}));}catch{}
+    }
+    function persistAqlState(modules) {
+      try{
+        if(!Array.isArray(modules))return;
+        const saved=JSON.parse(localStorage.getItem('smartCartonAqlState')||'{}');
+        modules.forEach(m=>{
+          if(!m)return;
+          saved[aqlKey(m.shift,m.id,m.section)]=m.aqlPassed===true;
+        });
+        localStorage.setItem('smartCartonAqlState',JSON.stringify(saved));
+      }catch{}
+    }
+    function BellIcon({size=20}) {
+      return h`<svg width=${size} height=${size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/>
+        <path d="M13.73 21a2 2 0 0 1-3.46 0"/>
+      </svg>`;
+    }
+    function stageOfModule(m) {
+      if(!m || typeof m !== 'object')return 'Cutting';
+      if(m.status==='IDLE')return 'Idle';
+      if(m.agvLifecycle==='Returned to Pool')return 'FG';
+      if(m.agvLifecycle==='En Route to FG Store'||m.agvLifecycle==='Queued')return 'AGV';
+      if(m.status==='GREEN')return 'Pickup';
+      if(m.status==='ORANGE'||m.status==='RED')return 'AQL';
+      if(m.status==='PURPLE')return 'Cutting';
+      if(m.status==='YELLOW'&&(m.cutState==='requested'||m.cutState==='readyForPickup'||m.cutState==='deliveredToModule'))return 'Cutting';
+      if(m.status==='YELLOW'||m.status==='BLUE')return 'RM';
+      return 'Cutting';
+    }
+    function resolveModuleQuery(query) {
+      const compact=String(query||'').trim().toUpperCase().replace(/[^A-Z0-9]/g,'');
+      if(!compact)return null;
+      if(compact.startsWith('LC')){
+        const digits=compact.slice(2);
+        if(!/^\d+$/.test(digits))return null;
+        const n=Number(digits);
+        return n>=1&&n<=76&&digits.length<=3 ? `LC${String(n).padStart(3,'0')}` : null;
+      }
+      if(/^\d+$/.test(compact)){
+        const n=Number(compact);
+        return n>=1&&n<=76&&compact.length<=3 ? `LC${String(n).padStart(3,'0')}` : null;
+      }
+      return null;
+    }
+    const toTime = s => `${String(Math.floor(Math.max(0,s)/60)).padStart(2,'0')}:${String(Math.max(0,s)%60).padStart(2,'0')}`;
+    const today = () => new Date().toDateString();
+
+    const makeModule = (id, brand, styleCode, section, status, packedQty, shift, aqlSeconds=0, extra={}) => ({
+      id, brand, styleCode, section, status, packedQty, targetQty:100, shift, aqlMinutesRemaining:aqlSeconds,
+      qcoActive:false, qcoReason:'', lowCartons:false, failed:false, pickup:false, aqlPassed:false,
+      dailyTargetQty:0, dispatchedCartons:0, dispatchedQty:0,
+      qcoHoldSeconds:0,
+      cartonStatus:'Idle', polybagState:'notRequested', materialState:'notRequested', cutState:'notRequested', polybagStatus:'Idle', materialStatus:'Idle', cutNeedStatus:'Idle',
+      agvLifecycle:'', ...extra
+    });
+
+    function initialState() {
+      const modules=MODULE_IDS.map(id=>makeModule(id,'','','Section 1','IDLE',0,'',0));
+      return {
+        modules,
+        requests:[], breakdowns:[], notifications:[], auditLogs:[],
+        completedActions:[],
+        agvFlowState:loadAgvFlowState(),
+        defects:{},
+        defectEvents:[],
+        agvBatches:[]
+      };
+    }
+
+    const recipients = {
+      CUT_REQUESTED:['CUTTING'],
+      CUT_READY:['TRAVELER','MODULE_TL'],
+      RM_REQUESTED:['RM_STORE','TRAVELER'],
+      RM_READY:['RM_STORE','TRAVELER'],
+      NEED_CARTON:['RM_STORE','TRAVELER'],
+      NEED_POLYBAGS:['RM_STORE','TRAVELER'],
+      NEED_MATERIAL:['RM_STORE','TRAVELER'],
+      NEED_CUT:['CUTTING','TRAVELER'],
+      DELIVERED_TO_MODULE:['MODULE_TL'],
+      AQL_OFFER:['QUALITY_AQL'],
+      QCO_CHANGE:['QUALITY_AQL','TRAVELER'],
+      AQL_PASS:['MODULE_TL','TRAVELER'],
+      AQL_FAIL:['MODULE_TL'],
+      READY_TO_PICK:['TRAVELER'],
+      AGV_EN_ROUTE:['TRAVELER'],
+      AGV_DISPATCH:['TRAVELER'],
+      AGV_ARRIVED:['TRAVELER','MODULE_TL'],
+      AGV_BUSY_HOLD:['TRAVELER','MODULE_TL'],
+      BREAKDOWN_REPORTED:['MECHANIC'],
+      BONDING_REPORTED:['BONDING'],
+      SAW_REPORTED:['SAW'],
+      BREAKDOWN_ATTENDING:['MODULE_TL'],
+      BREAKDOWN_RESOLVED:['MODULE_TL'],
+      BONDING_ATTENDING:['MODULE_TL','BONDING'],
+      BONDING_RESOLVED:['MODULE_TL','BONDING'],
+      SAW_ATTENDING:['MODULE_TL','SAW'],
+      SAW_RESOLVED:['MODULE_TL','SAW']
+    };
+
+    function stamped(who, message) {
+      const shift = who.shift || 'All Shifts';
+      const department = ROLE_META[who.role]?.name || 'Dashboard';
+      return `[${shift}] [${department}] ${message}`;
+    }
+
+    function stampModule(who, message, module) {
+      const shift = who.shift || 'All Shifts';
+      const moduleTag = module ? `[${module.id} • ${module.section || 'Section 1'}]` : '';
+      const department = ROLE_META[who.role]?.name || 'Dashboard';
+      const product = module ? `[${module.brand || 'Unassigned'} • ${module.styleCode || 'No Style'}]` : '';
+      return `[${shift}] ${moduleTag} [${department}] ${product} ${message}`.replace(/\s+/g,' ').trim();
+    }
+
+    function visibleNotifications(s, who) {
+      if (!who) return [];
+      if (who.role==='DASH') {
+        return safeArray(s?.notifications).filter(n =>
+          Array.isArray(n.recipientRoles) &&
+          (n.recipientRoles.includes('MANAGEMENT') || n.recipientRoles.includes('DASHBOARD'))
+        );
+      }
+      const role = ROLE_META[who.role].code;
+      return s.notifications.filter(n =>
+        n.recipientRoles.includes(role) &&
+        (n.shift==='All Shifts' || n.shift===who.shift) &&
+        (role!=='MODULE_TL' || !n.moduleId || (n.moduleId===who.mod && (!n.section || n.section===who.section)))
+      );
+    }
+
+    function emit(setS, who, kind, message, mutation, details='', moduleId='', critical=false) {
+      const id = `${Date.now()}-${Math.random()}`;
+      const shift = who.shift || 'All Shifts';
+      const stamp = moduleId
+        ? stampModule(who,message,{id:moduleId})
+        : stamped(who,message);
+      setS(prev => {
+        const next = structuredClone(prev);
+        mutation(next);
+        const moduleIds=moduleId ? String(moduleId).split(/[|,]/).map(v=>v.trim()).filter(Boolean) : [];
+        const moduleContexts=moduleIds.map(id=>next.modules.find(v=>v.id===id)).filter(Boolean);
+        const primaryModule=moduleContexts[0]||null;
+        const finalStamp = primaryModule ? stampModule(who,message,primaryModule) : stamp;
+        const section=primaryModule?.section||who.section||null;
+        next.auditLogs.unshift({id, time:new Date().toLocaleTimeString(), shift, section, department:ROLE_META[who.role].name, message:finalStamp, details, kind, moduleId});
+        const routedRoles=[...(Array.isArray(recipients[kind])?recipients[kind]:[]),'MANAGEMENT','DASHBOARD'];
+        next.notifications.unshift({id, kind, shift, section, moduleId, details, critical, time:new Date().toLocaleTimeString(), message:finalStamp, recipientRoles:[...new Set(routedRoles)], read:false, readBy:[]});
+        return next;
+      });
+      return {id, message:stamp.replace(/\[Unassigned • No Style\]\s*/,''), critical};
+    }
+
+    function notify(setToasts, item) {
+      setToasts(v => [...v.slice(-3), item]);
+      setTimeout(() => setToasts(v => v.filter(x => x.id!==item.id)), 4500);
+    }
+
+    function Login({ onLogin }) {
+      const [tab,setTab] = useState('DEPARTMENT');
+      const [role,setRole] = useState('TL');
+      const [module,setModule] = useState('LC001');
+      const [moduleQuery,setModuleQuery]=useState('LC001');
+      const [brand,setBrand]=useState('MeUndies');
+      const [brandOther,setBrandOther]=useState('');
+      const [styleCode,setStyleCode]=useState('M505');
+      const [section,setSection]=useState('Section 1');
+      const [shift,setShift] = useState('Shift A');
+      const [pin,setPin] = useState('');
+      const [error,setError] = useState('');
+      const [moduleOpen,setModuleOpen]=useState(false);
+      const [moduleHighlight,setModuleHighlight]=useState(0);
+      const moduleComboRef=useRef(null);
+      useEffect(()=>{
+        const close=(event)=>{
+          if(moduleComboRef.current&&!moduleComboRef.current.contains(event.target))setModuleOpen(false);
+        };
+        document.addEventListener('mousedown',close);
+        return()=>document.removeEventListener('mousedown',close);
+      },[]);
+      const moduleMatches=MODULE_IDS.filter(id=>{
+        const compact=String(moduleQuery||'').trim().toUpperCase().replace(/[^A-Z0-9]/g,'');
+        if(!compact)return true;
+        const digits=compact.startsWith('LC')?compact.slice(2):compact.replace(/\D/g,'');
+        if(digits){
+          const padded=String(Number(digits)||0).padStart(3,'0');
+          return id===`LC${padded}`||id.slice(2).includes(digits);
+        }
+        return id.includes(compact);
+      });
+      const applyModule=(resolved)=>{
+        if(!resolved)return;
+        setModule(resolved);
+        setModuleQuery(resolved);
+        setModuleOpen(false);
+        setError('');
+        const n=parseInt(resolved.slice(2),10);
+        const featured={LC001:['MeUndies','M505','Section 1'],LC002:["Victoria's Secret",'M730','Section 2'],LC003:['Tommy John','M210','Section 3'],LC004:['Wacoal','M420','Section 4'],LC005:['Calvin Klein','M610','Section 1']};
+        const brands=['MeUndies',"Victoria's Secret",'Tommy John','Wacoal','Calvin Klein'];
+        const generated=[brands[(n-6)%brands.length]||brands[0],`M${100+n}`,`Section ${((n-1)%4)+1}`];
+        const defaults=featured[resolved]||generated;
+        setBrand(defaults[0]);setBrandOther('');setStyleCode(defaults[1]);setSection(defaults[2]);
+      };
+      const needed = tab==='DEPARTMENT' ? ROLE_META[role].pin : ROLE_META.DASH.pin;
+      const login = () => {
+        if (pin!==needed) return setError('Incorrect PIN');
+        if (tab==='DEPARTMENT' && !shift) return setError('Select a shift');
+        if (tab==='DEPARTMENT' && role==='TL' && brand==='Other' && !brandOther.trim()) return setError('Enter a custom brand');
+        if (tab==='DEPARTMENT' && role==='TL' && !styleCode.trim()) return setError('Enter a style code');
+        let resolvedModule=module;
+        if (tab==='DEPARTMENT' && role==='TL') {
+          const resolved=resolveModuleQuery(moduleQuery||module);
+          if(!resolved)return setError('Enter a valid module from LC001–LC076');
+          resolvedModule=resolved;
+        }
+        onLogin(tab==='DEPARTMENT'
+          ? {role, mod:role==='TL'?resolvedModule:null, section:role==='TL'?section:null, shift, brand:role==='TL'?(brand==='Other'?brandOther.trim():brand):null, styleCode:role==='TL'?styleCode.trim().toUpperCase():null}
+          : {role:'DASH', mod:null, shift:'All Shifts'});
+      };
+      return h`<main class="min-h-screen flex items-center justify-center p-4">
+        <div class="w-full max-w-2xl">
+          <div class="mb-6">
+            <div class="text-sky-400 text-xs font-bold tracking-[.32em]">INDUSTRY 4.0 • ANDON CONTROL TOWER</div>
+            <h1 class="text-5xl md:text-6xl leading-none mt-2">SMART CARTON FLOW</h1>
+            <p class="text-slate-400 mt-2">Panties & Boxers • Live Factory Operations</p>
+          </div>
+          <div class="glass card p-2 mb-3 grid grid-cols-2 gap-2">
+            ${[['DEPARTMENT','Department Operations'],['DASHBOARD','Dashboard Portal']].map(([k,label]) =>
+              h`<button key=${k} class=${'btn '+(tab===k?'!bg-sky-700 !border-sky-400':'')} onClick=${()=>{setTab(k);setPin('');setError('')}}>${label}</button>`
+            )}
+          </div>
+          <div class="glass card p-5 space-y-4">
+            ${tab==='DEPARTMENT' ? h`
+              <div class="grid sm:grid-cols-2 gap-2">
+                ${Object.entries(ROLE_META).filter(([k])=>k!=='DASH').map(([k,m]) =>
+                  h`<button key=${k} class=${'btn justify-between '+(role===k?'ring-2 ring-sky-400':'')} onClick=${()=>{setRole(k);setPin('');setError('')}}>
+                    <span>${m.name}</span><small class="text-slate-400">PIN ${m.pin}</small>
+                  </button>`
+                )}
+              </div>
+              <div class=${role==='TL'?'grid sm:grid-cols-2 gap-3':'grid gap-3'}>
+                <label><span class="text-xs text-slate-400">MANDATORY SHIFT</span>
+                  <select class="control" value=${shift} onChange=${e=>setShift(e.target.value)}><option>Shift A</option><option>Shift B</option></select>
+                </label>
+                ${role==='TL' && h`<label class="relative block" ref=${moduleComboRef}><span class="text-xs text-slate-400">MODULE</span>
+                      <div class="relative">
+                        <input
+                          class="control pr-12"
+                          role="combobox"
+                          aria-expanded=${moduleOpen}
+                          aria-controls="module-options"
+                          aria-autocomplete="list"
+                          placeholder="Search LC076 or 76"
+                          value=${moduleQuery}
+                          onFocus=${()=>{setModuleOpen(true);setModuleHighlight(0)}}
+                          onInput=${e=>{
+                            const value=e.target.value.toUpperCase();
+                            setModuleQuery(value);
+                            setModuleOpen(true);
+                            setModuleHighlight(0);
+                            setError('');
+                            const resolved=resolveModuleQuery(value);
+                            if(resolved)applyModule(resolved);
+                          }}
+                          onKeyDown=${e=>{
+                            if(e.key==='ArrowDown'){
+                              e.preventDefault();setModuleOpen(true);setModuleHighlight(v=>Math.min(v+1,moduleMatches.length-1));
+                            }else if(e.key==='ArrowUp'){
+                              e.preventDefault();setModuleOpen(true);setModuleHighlight(v=>Math.max(v-1,0));
+                            }else if(e.key==='Enter'){
+                              e.preventDefault();
+                              const resolved=resolveModuleQuery(moduleQuery);
+                              const selected=moduleMatches[moduleHighlight];
+                              applyModule(resolved||selected||null);
+                              if(!resolved&&!selected)setError('Enter a valid module from LC001–LC076');
+                            }else if(e.key==='Escape'){
+                              e.preventDefault();setModuleOpen(false);
+                            }
+                          }}
+                          onBlur=${()=>{
+                            const resolved=resolveModuleQuery(moduleQuery);
+                            if(resolved)applyModule(resolved);
+                          }}
+                        />
+                        <button type="button" class="absolute right-1 top-1 min-h-[34px] w-10 rounded-lg border border-slate-600 text-sky-300" aria-label="Browse modules" onMouseDown=${e=>e.preventDefault()} onClick=${()=>{setModuleOpen(v=>!v);setModuleHighlight(0);}}>
+                          ${moduleOpen?'▲':'▼'}
+                        </button>
+                      </div>
+                      ${moduleOpen&&h`<div id="module-options" role="listbox" class="glass card absolute left-0 right-0 top-full mt-1 z-50 overflow-y-auto p-1" style=${{maxHeight:'200px'}}>
+                        ${moduleMatches.map((id,index)=>h`<button type="button" key=${id} role="option" aria-selected=${index===moduleHighlight} class=${'w-full text-left px-3 py-2 rounded '+(index===moduleHighlight?'bg-sky-800 text-white':'hover:bg-slate-800')} style=${{minHeight:'40px'}} onMouseDown=${e=>e.preventDefault()} onMouseEnter=${()=>setModuleHighlight(index)} onClick=${()=>applyModule(id)}>
+                          ${id}
+                        </button>`)}
+                        ${moduleMatches.length===0&&h`<div class="px-3 py-4 text-sm text-slate-400">No modules match "${moduleQuery}"</div>`}
+                      </div>`}
+                </label>`}
+                ${role==='TL' && h`<label><span class="text-xs text-slate-400">REQUIRED SECTION</span>
+                  <select class="control" value=${section} onChange=${e=>setSection(e.target.value)}>${SECTION_OPTIONS.map(v=>h`<option key=${v}>${v}</option>`)}</select>
+                </label>`}
+                ${role==='TL' && h`<label><span class="text-xs text-slate-400">BRAND</span>
+                  <select class="control" value=${brand} onChange=${e=>setBrand(e.target.value)}>${BRAND_OPTIONS.map(v=>h`<option key=${v}>${v}</option>`)}</select>
+                </label>`}
+                ${role==='TL' && brand==='Other' && h`<label><span class="text-xs text-slate-400">CUSTOM BRAND NAME</span>
+                  <input class="control" placeholder="Enter brand name" value=${brandOther} onInput=${e=>setBrandOther(e.target.value)}/>
+                </label>`}
+                ${role==='TL' && h`<label><span class="text-xs text-slate-400">STYLE</span>
+                  <input class="control" placeholder="e.g., M505, M730" value=${styleCode} onInput=${e=>setStyleCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g,''))}/>
+                </label>`}
+              </div>` : h`
+              <div class="rounded-xl border border-sky-500/20 bg-sky-500/5 p-3 text-sky-100">
+                Read-only executive access • All shift data • No action permissions
+              </div>`}
+            <label><span class="text-xs text-slate-400">ACCESS PIN</span>
+              <input class="control tracking-[.3em]" type="password" inputmode="numeric" maxlength="4" placeholder="••••" value=${pin} onInput=${e=>{setPin(e.target.value);setError('')}} />
+            </label>
+            ${error && h`<div class="text-red-400 text-sm font-semibold">${error}</div>`}
+            <div class="flex flex-wrap gap-2">
+              <button class="btn" onClick=${()=>setPin(needed)}>Fill Demo PIN</button>
+              <button class="btn flex-1 !bg-sky-700 !border-sky-400" onClick=${login}>Enter Portal</button>
+            </div>
+          </div>
+        </div>
+      </main>`;
+    }
+
+    function Header({who, s, setS, setWho, setToasts, shiftFilter, setShiftFilter, autoDemo, setAutoDemo}) {
+      const [now,setNow]=useState(new Date());
+      const [open,setOpen]=useState(false);
+      const [noticeTab,setNoticeTab]=useState('All');
+      const [bellPulse,setBellPulse]=useState(false);
+      const previousUnread=useRef(-1);
+      const readerKey=who.role==='DASH'?'MANAGEMENT':`${who.role}:${who.shift}:${who.mod||''}`;
+      const isRead=n=>Array.isArray(n.readBy)&&n.readBy.includes(readerKey);
+      useEffect(()=>{
+        try{
+          const saved=JSON.parse(localStorage.getItem('smartCartonReadState')||'{}');
+          setS(p=>({...p,notifications:Array.isArray(p.notifications)?p.notifications.map(n=>({...n,readBy:Array.isArray(n.readBy)?n.readBy:(Array.isArray(saved[n.id])?saved[n.id]:[])})):[]}));
+        }catch{}
+      },[]);
+      const persistRead=updater=>{
+        setS(p=>{
+          const next={...p,notifications:Array.isArray(p.notifications)?updater(p.notifications):[]};
+          try{
+            const state={};
+            next.notifications.forEach(n=>{state[n.id]=Array.isArray(n.readBy)?n.readBy:[]});
+            localStorage.setItem('smartCartonReadState',JSON.stringify(state));
+          }catch{}
+          return next;
+        });
+      };
+      useEffect(()=>{const t=setInterval(()=>setNow(new Date()),1000);return()=>clearInterval(t)},[]);
+      let list = visibleNotifications(s,who);
+      if(who.role==='DASH'&&shiftFilter&&shiftFilter!=='All Shifts'){
+        list=list.filter(n=>n.shift===shiftFilter);
+      }
+      const unread = list.filter(n=>!isRead(n));
+      useEffect(()=>{
+        if(previousUnread.current>=0&&unread.length>previousUnread.current){
+          setBellPulse(true);
+          const timer=setTimeout(()=>setBellPulse(false),1600);
+          previousUnread.current=unread.length;
+          return()=>clearTimeout(timer);
+        }
+        previousUnread.current=unread.length;
+      },[unread.length]);
+      return h`<header class="glass card no-print sticky top-3 z-30 mb-4 px-3 py-3 flex flex-wrap items-center gap-2">
+        <div class="mr-auto min-w-[260px]">
+          <div class="text-[10px] tracking-[.28em] text-sky-400 font-bold">SMART CARTON FLOW</div>
+          <h1 class="text-xl md:text-2xl leading-none">Control Tower</h1>
+        </div>
+        <div class="cond text-xl tabular-nums">${now.toLocaleTimeString()}</div>
+        <span class="rounded-full bg-sky-900/80 border border-sky-500/30 px-3 py-1 text-xs font-bold">${who.role==='DASH'?'All Shifts':who.shift}</span>
+        <div class="relative">
+          <button type="button" class=${'btn relative !min-h-[40px] !px-3 '+(bellPulse?'bell-pulse':'')} aria-label=${`Notifications, ${unread.length} unread`} title="Notifications" onClick=${()=>setOpen(!open)}>
+            <${BellIcon} size=${20}/>
+            ${unread.length>0&&h`<b class="absolute -top-1 -right-1 h-5 min-w-5 px-1 rounded-full bg-red-600 text-[10px] flex items-center justify-center">${unread.length>99?'99+':unread.length}</b>`}
+          </button>
+          ${open&&h`<div class="glass card absolute right-0 mt-2 w-[min(420px,calc(100vw-24px))] max-h-[65vh] overflow-auto p-3 z-50">
+            <div class="flex items-center mb-2">
+              <h2 class="text-xl mr-auto">${who.role==='DASH'?'Dashboard Inbox':'Role Inbox'}</h2>
+              <button class="text-xs text-sky-300" onClick=${()=>{
+                const visibleIds=new Set(list.map(n=>n.id));
+                persistRead(items=>items.map(n=>{
+                  if(!visibleIds.has(n.id))return n;
+                  const readBy=Array.isArray(n.readBy)?n.readBy:[];
+                  return readBy.includes(readerKey)?n:{...n,readBy:[...readBy,readerKey]};
+                }));
+              }}>Mark all as read</button>
+            </div>
+            <div class="flex gap-2 mb-2">
+              ${[
+                ['All','All'],
+                ['Unread',`Unread (${unread.length})`],
+                ['Read','Read']
+              ].map(([key,label])=>h`<button key=${key} class=${'chip '+(noticeTab===key?'active':'')} onClick=${()=>setNoticeTab(key)}>${label}</button>`)}
+            </div>
+            ${list.filter(n=>noticeTab==='All'||(noticeTab==='Unread'&&!isRead(n))||(noticeTab==='Read'&&isRead(n))).map(n=>{
+              const moduleLabel=n.moduleId?`[${n.moduleId}${n.section?' / '+n.section:''}]`:'';
+              return h`<div key=${n.id} class=${'border-t border-slate-700/60 py-3 '+(isRead(n)?'opacity-60':'')}>
+                <div class="flex items-start gap-2">
+                  ${!isRead(n)&&h`<span class="mt-1 h-2 w-2 shrink-0 rounded-full bg-red-500" title="Unread"></span>`}
+                  ${isRead(n)&&h`<span class="mt-1 h-2 w-2 shrink-0 rounded-full border border-slate-500" title="Read"></span>`}
+                  <div class="min-w-0 flex-1">
+                    <div class="text-sm font-bold">[${n.shift||'All Shifts'}] ${moduleLabel} [${n.kind.replaceAll('_',' ')}]</div>
+                    <div class="text-xs text-slate-300 mt-1">${n.message||n.details||n.kind}</div>
+                    ${n.details&&h`<div class="text-xs text-amber-300 mt-1">${n.details}</div>`}
+                    <div class="mt-2 flex items-center gap-3">
+                      <span class="text-[10px] text-slate-400">${n.time||''}</span>
+                      <button class="text-xs text-sky-300" onClick=${()=>{
+                        persistRead(items=>items.map(x=>{
+                          if(x.id!==n.id)return x;
+                          const readBy=Array.isArray(x.readBy)?x.readBy:[];
+                          return isRead(x)?{...x,readBy:readBy.filter(k=>k!==readerKey)}:{...x,readBy:[...readBy,readerKey]};
+                        }));
+                      }}>${isRead(n)?'Mark as unread':'Mark as read'}</button>
+                    </div>
+                  </div>
+                </div>
+              </div>`;
+            })}
+            ${list.length===0&&h`<p class="text-slate-400 py-6 text-center">No notifications for this scope</p>`}
+          </div>`}
+        </div>
+        <span class="rounded-full bg-slate-800 px-3 py-1 text-xs">${ROLE_META[who.role].name}${who.mod?' • '+who.mod:''}${who.section?' • '+who.section:''} • PIN ${ROLE_META[who.role].pin}</span>
+        ${who.role==='DASH' && h`<select class="control !w-auto" value=${shiftFilter} onChange=${e=>setShiftFilter(e.target.value)}><option>All Shifts</option><option>Shift A</option><option>Shift B</option></select>`}
+        <button class="btn" onClick=${()=>{setWho(null);setToasts([])}}><${I.LogOut}/>Logout / Switch</button>
+        <button type="button" class=${'btn '+(autoDemo?'!bg-cyan-700 !border-cyan-300':'')} aria-pressed=${autoDemo} onClick=${()=>setAutoDemo(v=>!v)}>
+          ${autoDemo?'Auto Demo: ON':'Auto Demo: OFF'}
+        </button>
+        <button class="btn" onClick=${()=>{setAutoDemo(false);try{localStorage.removeItem('smartCartonAqlState');localStorage.removeItem(agvStorageKey);localStorage.removeItem(completedStorageKey);localStorage.removeItem(dailyTargetStorageKey);localStorage.removeItem('smartCartonReadState')}catch{}setS(initialState());setToasts([]);setShiftFilter('All Shifts');setWho(null)}}><${I.RotateCcw}/>Reset Demo</button>
+      </header>`;
+    }
+
+    function ModuleTile({m, compact=false}) {
+      const st=STATUS[m.status];
+      const tower=[
+        ['#EF4444','rgba(239,68,68,.48)','RED'],
+        ['#A855F7','rgba(168,85,247,.35)','PURPLE'],
+        ['#FACC15','rgba(250,204,21,.35)','YELLOW'],
+        ['#38BDF8','rgba(56,189,248,.30)','BLUE'],
+        ['#FB923C','rgba(251,146,60,.38)','ORANGE'],
+        ['#22C55E','rgba(34,197,94,.35)','GREEN']
+      ];
+      const packed=Math.max(0,Math.min(100,Number(m.packedQty)||0));
+      const target=Math.max(0,Number(m.targetQty)||100);
+      const idle=m.status==='IDLE'||(packed===0&&m.status==='IDLE');
+      return h`<div class="glass card p-4 min-w-0 overflow-hidden" style=${{borderTop:`4px solid ${st.color}`,boxShadow:m.status==='RED'?'0 0 24px rgba(239,68,68,.18)':''}}>
+        <div class="flex items-start gap-3">
+          <div class="flex flex-col items-center gap-1 rounded-xl bg-slate-950/70 px-2 py-2 shrink-0" aria-label="${m.id} traffic light tower">
+            ${tower.map(([color,glow,label])=>h`<div key=${label} class=${'traffic-bulb '+(m.status===label?'active':'')} style=${{background:color,'--bulb-glow':glow}} title=${label}></div>`)}
+          </div>
+          <div class="flex-1 min-w-0">
+            <div class="flex items-start justify-between gap-3 min-w-0">
+              <div class="min-w-0">
+                <h3 class="text-xl font-black tracking-tight leading-none truncate">${m.id}</h3>
+              </div>
+              <div class="text-right shrink-0 whitespace-nowrap">
+                <div class="cond text-2xl tabular-nums leading-none whitespace-nowrap">${toTime(m.aqlMinutesRemaining||0)}</div>
+                <div class="text-[10px] text-slate-400 mt-1">AQL ROUTE</div>
+              </div>
+            </div>
+            <div class="mt-2 flex items-center justify-between gap-2 min-w-0">
+              <div class="text-slate-100 font-semibold text-sm truncate min-w-0" title=${m.brand||'Unassigned'}>${m.brand || 'Unassigned'}</div>
+              <span class="rounded bg-sky-950/80 border border-sky-500/30 px-2 py-1 text-[10px] font-bold shrink-0 whitespace-nowrap">${m.shift || 'No Shift'}</span>
+            </div>
+            <span class="mt-1 inline-flex w-fit whitespace-nowrap rounded bg-slate-800 px-2 py-1 text-[10px] text-sky-300">${m.styleCode || 'Mxxx'} • ${m.section || 'Section X'}</span>
+            <div class="mt-4 h-2 rounded-full bg-slate-950 overflow-hidden"><div class="h-full rounded-full" style=${{width:`${packed}%`,background:st.color}}></div></div>
+            <div class="mt-2 flex items-center justify-between gap-2 text-xs min-w-0">
+              <b class="truncate min-w-0" style=${{color:st.color}}>${st.label}</b>
+              <span class="whitespace-nowrap shrink-0 tabular-nums">${packed}/100 pcs</span>
+            </div>
+            <div class="mt-2 min-h-[24px] flex items-start flex-wrap gap-1 min-w-0">
+              ${packed>0&&packed<target&&h`<span class="rounded px-2 py-1 text-[10px] bg-amber-700">PARTIAL CARTON</span>`}
+              ${m.lowCartons&&h`<span class="rounded px-2 py-1 text-[10px] bg-red-700">LOW EMPTY CARTONS</span>`}
+              ${m.qcoActive&&h`<span class="rounded px-2 py-1 text-[10px] bg-purple-700">QCO, LOW PRIORITY</span>`}
+              ${m.status==='RED'&&h`<span class="rounded px-2 py-1 text-[10px] bg-red-700 blink">SLA BREACH</span>`}
+              ${idle&&h`<span class="rounded px-2 py-1 text-[10px] bg-slate-800 text-slate-400">Idle / Unassigned</span>`}
+            </div>
+          </div>
+        </div>
+      </div>`;
+    }
+
+    function Leader({s, setS, who, setWho, setToasts}) {
+      const m=s.modules.find(v=>v.id===who.mod);
+      const [packed,setPacked]=useState(m?.packedQty||0);
+      const [dailyTargetQty,setDailyTargetQty]=useState(Number(m?.dailyTargetQty)||0);
+      const [targetSaved,setTargetSaved]=useState(Boolean(Number(m?.dailyTargetQty)));
+      const [brand,setBrand]=useState(BRAND_OPTIONS.includes(m?.brand)?m.brand:'Other');
+      const [brandOther,setBrandOther]=useState(BRAND_OPTIONS.includes(m?.brand)?'':(m?.brand||''));
+      const [styleCode,setStyleCode]=useState(m?.styleCode||'');
+      const [section,setSection]=useState(m?.section||who.section||'Section 1');
+      const [garment,setGarment]=useState('Panties');
+      const [detail,setDetail]=useState('Front/Back Panels');
+      const [detailOther,setDetailOther]=useState('');
+      const [cutQty,setCutQty]=useState(100);
+      const [rmItems,setRmItems]=useState([]);
+      const [rmOther,setRmOther]=useState('');
+      const [rmQty,setRmQty]=useState(100);
+      const [qcoReason,setQcoReason]=useState('Style Change');
+      const [qcoOther,setQcoOther]=useState('');
+      const [selected,setSelected]=useState([]);
+      const [machine,setMachine]=useState('Overlock');
+      const [machineOther,setMachineOther]=useState('');
+      const [machineLocked,setMachineLocked]=useState('');
+      const [issueDepartment,setIssueDepartment]=useState('MECHANIC');
+      const [bondingIssue,setBondingIssue]=useState('');
+      const [sawIssue,setSawIssue]=useState('Wrong Pad Print');
+      const [sawOther,setSawOther]=useState('');
+      if (!m) return h`<div class="glass card p-6">No module selected.</div>`;
+
+      const mismatch=m.shift!==who.shift;
+      const action=(kind,message,mutation,details='',moduleId=m.id,critical=false)=>{
+        const item=emit(setS,who,kind,message,mutation,details,moduleId,critical);
+        notify(setToasts,item);
+      };
+      const toggle=(arr,setter,v)=>setter(arr.includes(v)?arr.filter(x=>x!==v):[...arr,v]);
+      const cutRequest=safeArray(s?.requests).filter(r=>r.moduleId===m.id&&r.department==='CUTTING'&&r.shift===who.shift).at(-1);
+      const rmRequest=safeArray(s?.requests).filter(r=>r.moduleId===m.id&&r.department==='RM_STORE'&&r.shift===who.shift).at(-1);
+      const canReadyPickup=(m.aqlPassed===true||m.status==='GREEN')&&m.shift===who.shift&&m.section===section;
+      const cutSent=isCompleted(s,who.shift,m.id,'REQUEST_CUT');
+      const rmSent=isCompleted(s,who.shift,m.id,'REQUEST_RM');
+      const aqlOffered=isCompleted(s,who.shift,m.id,'AQL_OFFER');
+      const pickupSent=isCompleted(s,who.shift,m.id,'READY_TO_PICK');
+      const machineName=machine==='Other'?machineOther.trim():machine;
+      const categoryIssue=issueDepartment==='MECHANIC'?machineName:issueDepartment==='BONDING'?bondingIssue.trim():sawIssue==='Other'?sawOther.trim():sawIssue;
+      const compositeKey=`${who.shift}:${m.id}:${issueDepartment}:${categoryIssue}`;
+      const activeBreakdown=s.breakdowns.find(b=>b.compositeKey===compositeKey&&b.shift===who.shift&&b.status!=='Resolved');
+      const breakdownReported=!!activeBreakdown;
+      const qcoName=qcoReason==='Other'?qcoOther.trim():qcoReason;
+      const saveDailyTarget=()=>{
+        const value=Math.max(0,Math.floor(Number(dailyTargetQty)||0));
+        setS(p=>{
+          const key=`${who.shift}:${m.id}`;
+          const targets=loadDailyTargets();
+          targets[key]=value;
+          persistDailyTargets(targets);
+          return {...p,modules:safeArray(p.modules).map(v=>v.id===m.id?({...v,dailyTargetQty:value,shift:who.shift}):v)};
+        });
+        setDailyTargetQty(value);
+        setTargetSaved(true);
+      };
+      const dispatchedQty=Math.max(0,Number(m.dispatchedQty)||0);
+      const dispatchedCartons=Math.max(0,Number(m.dispatchedCartons)||0);
+      const inLinePendingQty=Math.max(0,(Number(m.packedQty)||0)-(Number(m.dispatchedQty)||0));
+      const remainingTargetQty=Math.max(0,(Number(m.dailyTargetQty)||0)-dispatchedQty);
+
+      const sendTraveler=(option)=>{
+        const mutations={
+          'Need Carton':()=>action('NEED_CARTON','requested empty cartons',n=>{n.modules.find(v=>v.id===m.id).cartonStatus='Requested';n.requests.push({id:Date.now(),moduleId:m.id,section:n.modules.find(v=>v.id===m.id).section,department:'RM_STORE',text:'Need Carton',status:'Pending',deliveryState:'requested',shift:who.shift,needCarton:true})},'Status: requested'),
+          'Need Polybags':()=>action('NEED_POLYBAGS','requested polybags',n=>{const x=n.modules.find(v=>v.id===m.id);x.polybagStatus='Requested';x.polybagState='requested';n.requests.push({id:Date.now(),moduleId:m.id,section:x.section,item:'Polybags',department:'RM_STORE',text:'Need Polybags',status:'Pending',deliveryState:'requested',shift:who.shift})},'Status: requested'),
+          'Need Material':()=>action('NEED_MATERIAL','requested material',n=>{const x=n.modules.find(v=>v.id===m.id);x.materialStatus='Awaiting Traveler Delivery';x.materialState='requested';n.requests.push({id:Date.now(),moduleId:m.id,section:x.section,item:'Material',department:'RM_STORE',text:'Need Material',status:'Pending',deliveryState:'requested',shift:who.shift})},'Status: requested'),
+          'Need Cut':()=>action('NEED_CUT','requested cut delivery',n=>{const x=n.modules.find(v=>v.id===m.id);x.cutNeedStatus='Awaiting Traveler Delivery';x.cutState='requested';n.requests.push({id:Date.now(),moduleId:m.id,section:x.section,item:'Cut',department:'CUTTING',text:'Need Cut',status:'Pending',deliveryState:'requested',shift:who.shift})},'Status: requested'),
+          'Ready to Pickup':()=>{const live=n=>n.modules.find(v=>v.id===m.id&&v.shift===who.shift&&v.section===section); if(canReadyPickup)action('READY_TO_PICK','marked ready to pickup',n=>{const x=live(n);if(x)x.pickup=true;},'Status: Ready to Pickup',m.id,true)}
+        };
+        mutations[option]?.();
+      };
+
+      return h`<div class="space-y-4">
+        ${mismatch&&h`<div class="glass card border border-amber-500/40 p-4 glow-amber"><b class="text-amber-300">Shift isolation active</b><div class="text-sm text-slate-300">${m.id} belongs to ${m.shift}. Actions are unavailable in ${who.shift}.</div></div>`}
+        <section class="glass card p-4">
+          <div class="grid md:grid-cols-[1fr_auto] gap-3 items-end">
+            <div>
+              <div class="text-xs tracking-[.22em] text-sky-300">MODULE DAILY TARGET</div>
+              <h2 class="text-2xl">${m.id} • ${who.shift}</h2>
+              <div class="text-sm text-slate-400">Dispatched ${dispatchedCartons} cartons / ${dispatchedQty} pcs • In line ${inLinePendingQty} pcs • Remaining ${remainingTargetQty} pcs</div>
+            </div>
+            <div class="flex items-end gap-2">
+              <label class="text-xs text-slate-400">DAILY TARGET PCS
+                <input class="control tabular-nums" type="number" min="0" value=${dailyTargetQty} onInput=${e=>{setDailyTargetQty(Math.max(0,Math.floor(Number(e.target.value)||0)));setTargetSaved(false)}}/>
+              </label>
+              <button class=${'btn '+(targetSaved?'submitted-action':'')} disabled=${targetSaved} onClick=${saveDailyTarget}>Save Target</button>
+              ${targetSaved&&h`<span class="submitted-pill">Saved</span>`}
+            </div>
+          </div>
+        </section>
+        <section class="glass card p-3" aria-label="Live AGV route strip">
+          ${(()=>{
+            const flow=s?.agvFlowState?.[who.shift]||{status:'ACTIVE_FLOW',arrivedCount:0,reason:''};
+            const stateLabel=flow.status==='BUSY'?'BUSY':flow.status==='HOLD_REASON'?`HOLD: ${flow.reason||'Hold'}`:flow.status==='RETURNING'?'RETURNING':'IN FLOW';
+            return h`<div class="flex items-center gap-2 mb-2"><b class="text-cyan-300">AGVs in Flow: ${flow.status==='ACTIVE_FLOW'?flow.arrivedCount:0}</b><span class="text-xs text-slate-300">Arrived: ${flow.arrivedCount}</span><span class=${'rounded-full px-2 py-1 text-[10px] font-bold '+(flow.status==='HOLD_REASON'?'bg-red-700':flow.status==='BUSY'?'bg-yellow-600 text-slate-950':'bg-cyan-900 text-cyan-200')}>${stateLabel}${flow.status==='ACTIVE_FLOW'?` · ${flow.arrivedCount}`:''}</span></div>`;
+          })()}
+          <div class="flex items-center gap-2 overflow-x-auto">
+            ${['Queued','En Route to FG','Return to Pool'].map((stage,index)=>{
+              const active=stage==='Queued'&&!m.agvLifecycle?true:stage==='En Route to FG'&&m.agvLifecycle==='En Route to FG Store'?true:stage==='Return to Pool'&&m.agvLifecycle==='Returned to Pool';
+              return h`<div key=${stage} class="flex items-center gap-2"><span class=${'rounded-full px-3 py-1 text-xs '+(active?'bg-cyan-700 text-white':'bg-slate-800 text-slate-400')}>${stage}</span>${index<2&&h`<span class="text-sky-400">→</span>`}</div>`;
+            })}
+            ${m.agvLifecycle&&h`<span class="ml-auto text-xs text-cyan-300">Live: ${m.agvLifecycle}</span>`}
+          </div>
+        </section>
+        <div class="glass card p-3 flex items-center gap-2 overflow-x-auto">
+          ${['Cut','RM','AQL','Pickup','AGV','FG'].map((stage,i)=>h`<div key=${stage} class="flex items-center gap-2"><span class="rounded-full px-2 py-1 text-[10px]" style=${{background:i<3?STATUS[m.status]?.color:'rgba(30,41,59,.8)',color:'#070B12'}}>${stage}</span>${i<5&&h`<span class="text-slate-500">→</span>`}</div>`)}
+          ${m.status==='RED'&&h`<span class="ml-auto rounded-full px-2 py-1 text-xs font-bold" style=${{background:'#EF4444',color:'#fff'}}>↩ REWORK LOOP</span>`}
+          ${m.qcoActive&&h`<span class="ml-auto rounded-full px-2 py-1 text-xs font-bold" style=${{background:'#A855F7',color:'#fff'}}>QCO HOLD</span>`}
+        </div>
+        <section class="glass card p-4 grid md:grid-cols-4 gap-3 ${mismatch?'pointer-events-none opacity-45':''}">
+          <label class="text-xs text-slate-400">BRAND
+            <select class="control" value=${brand} onChange=${e=>{
+              const value=e.target.value;
+              setBrand(value);
+              if(value!=='Other')setS(p=>({...p,modules:p.modules.map(v=>v.id===m.id?({...v,brand:value}):v)}));
+            }}>${BRAND_OPTIONS.map(v=>h`<option key=${v}>${v}</option>`)}</select>
+          </label>
+          ${brand==='Other'?h`<label class="text-xs text-slate-400">CUSTOM BRAND NAME
+            <input class="control" placeholder="Enter brand name" value=${brandOther} onInput=${e=>{
+              const value=e.target.value;
+              setBrandOther(value);
+              setS(p=>({...p,modules:p.modules.map(v=>v.id===m.id?({...v,brand:value.trim()||'Other'}):v)}));
+            }}/>
+          </label>`:h`<div/>`}
+          <label class="text-xs text-slate-400">STYLE
+            <input class="control" placeholder="e.g., M505, M730" value=${styleCode} onInput=${e=>{
+              const value=e.target.value.toUpperCase().replace(/[^A-Z0-9]/g,'');
+              setStyleCode(value);
+              setS(p=>({...p,modules:p.modules.map(v=>v.id===m.id?({...v,styleCode:value}):v)}));
+            }}/>
+          </label>
+          <label class="text-xs text-slate-400">ACTIVE SECTION
+            <select class="control" value=${section} onChange=${e=>{
+              const value=e.target.value;
+              setSection(value);
+              setS(p=>({...p,modules:p.modules.map(v=>v.id===m.id?({...v,section:value}):v)}));
+              setWho(p=>({...p,section:value}));
+            }}>${SECTION_OPTIONS.map(v=>h`<option key=${v}>${v}</option>`)}</select>
+          </label>
+        </section>
+        <div class="grid lg:grid-cols-2 xl:grid-cols-3 gap-4 ${mismatch?'pointer-events-none opacity-45':''}">
+          <${ModuleTile} m=${m}/>
+          <section class="glass card p-4 space-y-3">
+            <h2 class="text-2xl"><span class="text-sky-400 mr-2">1.</span>Cutting - Panties & Boxers</h2>
+            <label class="text-xs text-slate-400">GARMENT<select class="control" value=${garment} onChange=${e=>setGarment(e.target.value)}><option>Panties</option><option>Boxers</option></select></label>
+            <label class="text-xs text-slate-400">CUT / PANEL DETAIL<select class="control" value=${detail} onChange=${e=>setDetail(e.target.value)}>${['Front/Back Panels','Gusset','Size Ratio','Other'].map(v=>h`<option key=${v}>${v}</option>`)}</select></label>
+            ${detail==='Other'&&h`<input class="control" placeholder="Custom panel detail" value=${detailOther} onInput=${e=>setDetailOther(e.target.value)}/>`}
+            <label class="text-xs text-slate-400">BUNDLE QTY<input class="control" type="number" min="1" value=${cutQty} onInput=${e=>setCutQty(e.target.value)}/></label>
+            <div class="flex items-center gap-2"><button class=${'btn w-full '+(cutSent?'submitted-action':'')} disabled=${cutSent||cutQty<1||(detail==='Other'&&!detailOther.trim())} onClick=${()=>{const text=`${garment} • ${detail==='Other'?detailOther.trim():detail} • Qty ${cutQty}`;markCompleted(setS,who.shift,m.id,'REQUEST_CUT');action('CUT_REQUESTED','cut requested',n=>{const x=n.modules.find(v=>v.id===m.id);x.cutState='requested';n.requests.push({id:Date.now(),moduleId:m.id,section:x.section,item:'Cut',department:'CUTTING',text,status:'Pending',deliveryState:'requested',shift:who.shift})})}}><${I.Scissors}/>Request Cut</button>${cutSent&&h`<span class="submitted-pill">Sent</span>`}</div>
+            <div class="text-sm text-slate-400">Status: <b class="text-slate-100">${cutRequest?.status||'No open request'}</b></div>
+          </section>
+          <section class="glass card p-4 space-y-3">
+            <h2 class="text-2xl"><span class="text-sky-400 mr-2">2.</span>RM Store - Panties & Boxers</h2>
+            <div class="grid grid-cols-2 gap-2">${['Trims','Polybag','Elastic','Binding'].map(v=>h`<button key=${v} class=${'chip '+(rmItems.includes(v)?'active':'')} onClick=${()=>toggle(rmItems,setRmItems,v)}>${rmItems.includes(v)?'✓ ':''}${v}</button>`)}</div>
+            <label class="text-xs text-slate-400">OTHER / CUSTOM RM<input class="control" placeholder="Custom material" value=${rmOther} onInput=${e=>setRmOther(e.target.value)}/></label>
+            <label class="text-xs text-slate-400">QTY<input class="control" type="number" min="1" value=${rmQty} onInput=${e=>setRmQty(e.target.value)}/></label>
+            <div class="flex items-center gap-2"><button class=${'btn w-full '+(rmSent?'submitted-action':'')} disabled=${rmSent||rmQty<1} onClick=${()=>{const names=[...rmItems,...(rmOther.trim()?[rmOther.trim()]:[])].join(', ')||'General Trims';markCompleted(setS,who.shift,m.id,'REQUEST_RM');action('RM_REQUESTED','RM requested',n=>{const x=n.modules.find(v=>v.id===m.id);x.materialState='requested';n.requests.push({id:Date.now(),moduleId:m.id,section:x.section,item:'Material',department:'RM_STORE',text:`${names} • Qty ${rmQty}`,status:'Pending',deliveryState:'requested',shift:who.shift})})}}><${I.Package}/>Request RM</button>${rmSent&&h`<span class="submitted-pill">Sent</span>`}</div>
+            <div class="text-sm text-slate-400">Status: <b class="text-slate-100">${rmRequest?.status||'No open request'}</b></div>
+          </section>
+          <section class="glass card p-4 space-y-3">
+            <h2 class="text-2xl"><span class="text-sky-400 mr-2">3.</span>AQL Audit</h2>
+            <label class="text-xs text-slate-400">PACKED QTY (NO WEIGHT FIELD)<input class="control" type="number" min="1" max="100" value=${packed} onInput=${e=>setPacked(+e.target.value)}/></label>
+            ${packed>0&&packed<100&&h`<div class="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-amber-300 font-bold">PARTIAL CARTON</div>`}
+            <div class="flex items-center gap-2"><button class=${'btn w-full '+(aqlOffered?'submitted-action':'!bg-orange-700')} disabled=${aqlOffered||packed<1||packed>100||m.status==='ORANGE'||m.status==='GREEN'} onClick=${()=>{clearCompleted(setS,who.shift,m.id,['AQL_PASS','AQL_FAIL','READY_TO_PICK']);markCompleted(setS,who.shift,m.id,'AQL_OFFER');action('AQL_OFFER','offered for AQL audit',n=>{const x=n.modules.find(v=>v.id===m.id&&v.shift===who.shift&&v.section===section);if(x){x.packedQty=packed;x.status='ORANGE';x.failed=false;x.aqlPassed=false;x.pickup=false;x.aqlMinutesRemaining=5400;persistAqlState(n.modules)}},packed<100?'PARTIAL CARTON':'FULL CARTON')}}><${I.ClipboardCheck}/>Offer for AQL Audit</button>${aqlOffered&&h`<span class="submitted-pill">Offered</span>`}</div>
+          </section>
+          <section class="glass card p-4 space-y-3">
+            <h2 class="text-2xl"><span class="text-sky-400 mr-2">4.</span>Travelers</h2>
+            <div class="flex flex-wrap gap-2">${['Need Carton','Need Polybags','Need Material','Need Cut','Ready to Pickup'].map(v=>{
+              const ready=v==='Ready to Pickup';
+              const actionKey=ready?'READY_TO_PICK':`TRAVELER_${v.replaceAll(' ','_').toUpperCase()}`;
+              const sent=isCompleted(s,who.shift,m.id,actionKey);
+              return h`<div key=${v} class="flex items-center gap-1"><button disabled=${(ready&&!canReadyPickup)||sent} class=${'chip '+(selected.includes(v)?'active':'')+(sent?'submitted-action':'')+(ready?(canReadyPickup?'!border-green-500 !text-green-400 ring-sky-400':' opacity-40'): '')} style=${ready&&canReadyPickup&&!sent?{borderColor:'#22C55E',color:'#22C55E',boxShadow:'0 0 14px rgba(34,197,94,.35)'}:undefined} onClick=${()=>toggle(selected,setSelected,v)}>${selected.includes(v)?'✓ ':''}${ready?(canReadyPickup?'Ready to Pickup':'Ready to Pickup • Locked'):v}</button>${sent&&h`<span class="submitted-pill">Sent</span>`}</div>`;
+            })}</div>
+            ${!canReadyPickup&&h`<div class="text-xs text-slate-400">Requires AQL PASS</div>`}
+            <button class=${'btn w-full '+(!selected.length?'submitted-action':'')} disabled=${!selected.length} onClick=${()=>{selected.forEach(v=>{const key=v==='Ready to Pickup'?'READY_TO_PICK':`TRAVELER_${v.replaceAll(' ','_').toUpperCase()}`;markCompleted(setS,who.shift,m.id,key);sendTraveler(v)});setSelected([])}}>Send Selected Request${selected.length!==1?'s':''}</button>
+            <div class="grid grid-cols-2 gap-2 text-xs"><span>Carton: <b>${m.cartonStatus}</b></span><span>Polybags: <b>${m.polybagStatus}</b></span><span>Material: <b>${m.materialStatus}</b></span><span>Cut: <b>${m.cutNeedStatus}</b></span></div>
+          </section>
+          <section class="glass card p-4 space-y-3">
+            <h2 class="text-2xl"><span class="text-sky-400 mr-2">5.</span>QCO Change</h2>
+            <button class="btn w-full" disabled=${qcoReason==='Other'&&!qcoOther.trim()} onClick=${()=>action('QCO_CHANGE',m.qcoActive?'QCO deactivated':'QCO activated',n=>{const x=n.modules.find(v=>v.id===m.id);x.qcoActive=!x.qcoActive;x.status=x.qcoActive?'PURPLE':(x.failed?'RED':'YELLOW');x.qcoReason=x.qcoActive?qcoName:'';x.qcoHoldSeconds=x.qcoActive?5400:0},`Reason: ${qcoName||'Changeover'}`)}><${I.RefreshCw}/>QCO Active: ${m.qcoActive?'On':'Off'}${m.qcoActive?` • Hold ${toTime(m.qcoHoldSeconds||0)}`:''}</button>
+            <select class="control" value=${qcoReason} onChange=${e=>setQcoReason(e.target.value)}>${['Style Change','Chassis Change','Semi Chassis Change','Other'].map(v=>h`<option key=${v}>${v}</option>`)}</select>
+            ${qcoReason==='Other'&&h`<input class="control" placeholder="Custom changeover reason" value=${qcoOther} onInput=${e=>setQcoOther(e.target.value)}/>`}
+          </section>
+          <section class="glass card p-4 space-y-3">
+            <h2 class="text-2xl">6. Machine Breakdown • 7. Bonding • 8. SAW / Pad Print</h2>
+            ${activeBreakdown&&h`<div class=${'rounded-lg px-3 py-2 font-bold '+(activeBreakdown.remainingSeconds===0?'bg-red-600 glow-red blink':'bg-red-950 border border-red-700/40')}>${activeBreakdown.status==='Attending'?'Attending':'15:00 SLA'} • ${toTime(activeBreakdown.remainingSeconds)}</div>`}
+            <label class="text-xs text-slate-400">ISSUE ROUTE
+              <select class="control" disabled=${machineLocked===compositeKey||!!activeBreakdown} value=${issueDepartment} onChange=${e=>setIssueDepartment(e.target.value)}>
+                ${['MECHANIC','BONDING','SAW'].map(v=>h`<option value=${v} key=${v}>${v==='MECHANIC'?'Mechanic / Machine':v==='BONDING'?'Bonding':'SAW / Pad Print'}</option>`)}
+              </select>
+            </label>
+            ${issueDepartment==='MECHANIC'&&h`<div class="space-y-2"><select class="control" disabled=${machineLocked===compositeKey||!!activeBreakdown} value=${machine} onChange=${e=>setMachine(e.target.value)}>${['Single Needle','Single Needle Cutter','Flatlock','Flatseam Lap Join','Flatseam Cutter','Hem','Bartack','Label','Waist Elastic','Leg Elastic','Overlock','Other'].map(v=>h`<option key=${v}>${v}</option>`)}</select>${machine==='Other'&&h`<input class="control" disabled=${machineLocked===compositeKey||!!activeBreakdown} placeholder="Custom machine" value=${machineOther} onInput=${e=>setMachineOther(e.target.value)}/>`}</div>`}
+            ${issueDepartment==='BONDING'&&h`<input class="control" disabled=${machineLocked===compositeKey||!!activeBreakdown} placeholder="Describe Bonding issue" value=${bondingIssue} onInput=${e=>setBondingIssue(e.target.value)}/>`}
+            ${issueDepartment==='SAW'&&h`<div class="space-y-2"><select class="control" disabled=${machineLocked===compositeKey||!!activeBreakdown} value=${sawIssue} onChange=${e=>setSawIssue(e.target.value)}>${['Wrong Pad Print','Misalignment','Peeling / Smudge','SAW Edge Fault','Other'].map(v=>h`<option key=${v}>${v}</option>`)}</select>${sawIssue==='Other'&&h`<input class="control" disabled=${machineLocked===compositeKey||!!activeBreakdown} placeholder="Describe SAW issue" value=${sawOther} onInput=${e=>setSawOther(e.target.value)}/>`}</div>`}
+            <div class="flex items-center gap-2"><button class=${'btn w-full '+(breakdownReported?'submitted-action':'!bg-red-700')} disabled=${breakdownReported||machineLocked===compositeKey||!!activeBreakdown||(issueDepartment==='MECHANIC'&&machine==='Other'&&!machineOther.trim())||(issueDepartment==='BONDING'&&!bondingIssue.trim())||(issueDepartment==='SAW'&&sawIssue==='Other'&&!sawOther.trim())} onClick=${()=>{
+              const issue=issueDepartment==='MECHANIC'?machineName:issueDepartment==='BONDING'?bondingIssue.trim():sawIssue==='Other'?sawOther.trim():sawIssue;
+              const kind=issueDepartment==='BONDING'?'BONDING_REPORTED':issueDepartment==='SAW'?'SAW_REPORTED':'BREAKDOWN_REPORTED';
+              setMachineLocked(compositeKey);
+              action(kind,`${issueDepartment==='MECHANIC'?'Machine':issueDepartment} issue reported`,n=>n.breakdowns.unshift({id:Date.now(),moduleId:m.id,section:n.modules.find(v=>v.id===m.id).section,department:issueDepartment,machine:issue,compositeKey,status:'Open',shift:who.shift,reportedAt:Date.now(),attendingAt:null,resolvedAt:null,remainingSeconds:900,breached:false}),'Status: Open • 15:00 SLA',m.id,true);
+            }}><${I.Wrench}/>Report Breakdown</button>
+            <button class="btn w-full" onClick=${()=>{setMachineLocked('');setIssueDepartment('MECHANIC');setMachine('Overlock');setMachineOther('');setBondingIssue('');setSawIssue('Wrong Pad Print');setSawOther('')}}><${I.Plus}/>New Breakdown</button></div>${breakdownReported&&h`<span class="submitted-pill">Reported</span>`}
+          </section>
+        </div>
+      </div>`;
+    }
+
+    function DepartmentQueue({s,setS,who,setToasts,department}) {
+      const requests=safeArray(s?.requests).filter(r=>r.department===department&&r.status!=='Delivered'&&r.shift===who.shift);
+      const action=(kind,message,mutation,details='',critical=false,moduleId='')=>{
+        const item=emit(setS,who,kind,message,mutation,details,moduleId,critical);notify(setToasts,item);
+      };
+      return h`<div class="space-y-3">
+        <div class="flex items-end"><div class="mr-auto"><div class="text-xs tracking-[.25em] text-sky-400">DEPARTMENT QUEUE</div><h2 class="text-3xl">${department==='CUTTING'?'Cutting':'RM Store'}</h2></div></div>
+        ${department==='RM_STORE'&&h`<div class="grid md:grid-cols-3 gap-3">
+          ${['LOW CARTONS','NEED POLYBAGS','NEED MATERIAL'].map(v=>h`<div key=${v} class="glass card p-3 border-l-4 ${v==='LOW CARTONS'?'border-l-red-500':'border-l-amber-500'}"><div class="text-xs text-slate-400">PINNED ALERT</div><b>${v}</b></div>`)}
+        </div>`}
+        ${requests.length===0&&h`<div class="glass card p-6 text-slate-400">No open requests.</div>`}
+        ${requests.map(r=>h`<div key=${r.id} class=${'glass card p-4 flex flex-wrap items-center gap-3 '+(r.needCarton||r.text?.includes('Carton')?'glow-red border-red-500/30':'')}>
+          <div class="mr-auto"><div class="cond text-3xl">${r.moduleId}</div><div>${r.text}</div><div class="text-xs text-slate-400">${r.shift} • ${r.status}</div></div>
+          <div class="flex items-center gap-2"><button class=${'btn '+(r.status==='Preparing'||r.status==='Ready for Traveler'?'submitted-action':'')} disabled=${r.status!=='Pending'} onClick=${()=>action(department==='CUTTING'?'CUT_READY':'RM_READY',`${r.moduleId} ${r.text} preparing`,n=>n.requests.find(v=>v.id===r.id).status='Preparing','Status: Preparing',false,r.moduleId)}><${I.Settings2}/>Preparing</button>${r.status==='Preparing'&&h`<span class="submitted-pill">Preparing</span>`}</div>
+          <div class="flex items-center gap-2"><button class=${'btn '+(r.status==='Ready for Traveler'||r.status==='Delivered'?'submitted-action':'!bg-sky-700')} disabled=${r.status==='Pending'||r.status==='Ready for Traveler'||r.status==='Delivered'} onClick=${()=>action(department==='CUTTING'?'CUT_READY':'RM_READY',`${r.moduleId} ${r.text} ready for traveler`,n=>{
+            const request=n.requests.find(v=>v.id===r.id);request.status='Ready for Traveler';request.deliveryState='readyForPickup';
+            const m=n.modules.find(v=>v.id===r.moduleId);
+            if(request.item==='Cut'||request.text?.includes('Cut'))m.cutState='readyForPickup';
+            if(request.item==='Polybags'||request.text?.includes('Polybags'))m.polybagState='readyForPickup';
+            if(request.item==='Material'||request.text?.includes('Material'))m.materialState='readyForPickup';
+          },'Status: readyForPickup',false,r.moduleId)}><${I.Truck}/>Ready for Traveler</button>${r.status==='Ready for Traveler'&&h`<span class="submitted-pill">Ready</span>`}</div>
+        </div>`)}
+      </div>`;
+    }
+
+    function Quality({s,setS,who,setToasts}) {
+      const [defect,setDefect]=useState('Stitching');
+      const [other,setOther]=useState('');
+      const action=(kind,message,mutation,details='',critical=false,moduleId='')=>{
+        const item=emit(setS,who,kind,message,mutation,details,moduleId,critical);notify(setToasts,item);
+      };
+      const rank=m=>m.status==='PURPLE'?3:m.status==='RED'?1:m.status==='ORANGE'?2:4;
+      const defectName=defect==='Other'?other.trim():defect;
+      const judge=(m,pass)=>{
+        clearCompleted(setS,who.shift,m.id,['AQL_OFFER','READY_TO_PICK']);
+        action(pass?'AQL_PASS':'AQL_FAIL',`${m.id} AQL ${pass?'PASS':'FAIL'}${pass?'':' • '+defectName}`,n=>{
+          const x=n.modules.find(v=>v.id===m.id&&v.shift===who.shift&&v.section===m.section);
+          if(!x)return;
+          x.status=pass?'GREEN':'RED';x.failed=!pass;x.aqlPassed=pass===true;x.pickup=pass===true?false:x.pickup;
+          persistAqlState(n.modules);
+          if(!pass){n.defects[defectName]=(n.defects[defectName]||0)+1;n.defectEvents.push({name:defectName,shift:who.shift,reason:defectName});}
+        },pass?'AQL passed / ready for AGV':'Defect: '+defectName,!pass,m.id);
+      };
+      return h`<div class="space-y-3">
+        <div class="flex flex-wrap items-end gap-3"><div class="mr-auto"><div class="text-xs tracking-[.25em] text-sky-400">QUALITY CONTROL</div><h2 class="text-3xl">AQL Smart Priority Queue</h2></div></div>
+        <div class="glass card p-3 text-xs text-slate-400">Priority: non-QCO ORANGE / SLA → RED breach → GREEN ready → PURPLE QCO last</div>
+        <div class="grid md:grid-cols-2 xl:grid-cols-3 gap-4">
+          ${safeArray(s?.modules).filter(m=>m.shift===who.shift).sort((a,b)=>rank(a)-rank(b)||a.aqlMinutesRemaining-b.aqlMinutesRemaining).map(m=>{
+            const passSubmitted=isCompleted(s,who.shift,m.id,'AQL_PASS');
+            const failSubmitted=isCompleted(s,who.shift,m.id,'AQL_FAIL');
+            const idle=m.status==='IDLE'||(Number(m.packedQty)||0)<=0;
+            const active=m.status==='ORANGE'&&!idle;
+            return h`<div key=${m.id}>
+              <${ModuleTile} m=${m}/>
+              <div class="glass card p-4 mt-2" style=${{borderTop:'1px solid rgba(148,163,184,.12)'}}>
+                <div class="flex items-center justify-between mb-3"><h3 class="text-xl font-bold">AQL Audit Decision</h3><span class="submitted-pill">${active?'Decision Ready':idle?'Idle / 0 pcs':'Submitted'}</span></div>
+                <label class="block text-xs text-slate-400 mb-2">Defect Reason
+                  <select class="control mt-1" value=${defect} onChange=${e=>setDefect(e.target.value)}>${['Stitching','Color Shading','Measurement','Missing Label','Stain/Oil','Other'].map(v=>h`<option key=${v}>${v}</option>`)}</select>
+                </label>
+                ${defect==='Other'&&h`<input class="control mt-2" placeholder="Custom defect" value=${other} onInput=${e=>setOther(e.target.value)}/>`}
+                <div class="grid grid-cols-2 gap-3 mt-3">
+                  <button class=${'btn min-h-[46px] '+(passSubmitted||idle?'submitted-action':'!bg-green-700')} disabled=${passSubmitted||idle||m.status!=='ORANGE'} onClick=${()=>{markCompleted(setS,who.shift,m.id,'AQL_PASS');judge(m,true)}}>AQL PASS${passSubmitted?h` <span class="submitted-pill">Sent</span>`:''}</button>
+                  <button class=${'btn min-h-[46px] '+(failSubmitted||idle?'submitted-action':'!bg-red-700')} disabled=${failSubmitted||idle||m.status!=='ORANGE'||(defect==='Other'&&!other.trim())} onClick=${()=>{markCompleted(setS,who.shift,m.id,'AQL_FAIL');judge(m,false)}}>AQL FAIL${failSubmitted?h` <span class="submitted-pill">Sent</span>`:''}</button>
+                </div>
+              </div>
+            </div>`;
+          })}
+        </div>
+      </div>`;
+    }
+
+    function Traveler({s,setS,who,setToasts}) {
+      const [selected,setSelected]=useState([]);
+      const [batchStatus,setBatchStatus]=useState(null);
+      const [arrivalModule,setArrivalModule]=useState(safeArray(s?.modules).find(m=>m.shift===who.shift)?.id||'');
+      const [holdReason,setHoldReason]=useState('AGV Busy / High Queue');
+      const [customReason,setCustomReason]=useState('');
+      const liveFlow=s?.agvFlowState?.[who.shift]||{status:'ACTIVE_FLOW',arrivedCount:0,reason:'',updatedAt:null};
+      const arrivalSubmitted=isCompleted(s,who.shift,arrivalModule,'AGV_ARRIVAL');
+      const holdSubmitted=isCompleted(s,who.shift,arrivalModule,'AGV_BUSY_HOLD');
+      const [arrivedCount,setArrivedCount]=useState(Number(liveFlow.arrivedCount)||0);
+      useEffect(()=>setArrivedCount(Number(liveFlow.arrivedCount)||0),[liveFlow.arrivedCount]);
+      const action=(kind,message,mutation,details='',critical=false,moduleId='')=>{
+        const item=emit(setS,who,kind,message,mutation,details,moduleId,critical);notify(setToasts,item);
+      };
+      const setFlowStatus=(status,reason='',nextCount=arrivedCount)=>{
+        setS(p=>{
+          const flowState={...(p.agvFlowState||loadAgvFlowState()),[who.shift]:{status,arrivedCount:Number(nextCount)||0,reason:reason||'',updatedAt:Date.now()}};
+          persistAgvFlowState(flowState);
+          return {...p,agvFlowState:flowState};
+        });
+      };
+      const logArrival=()=>{
+        const count=Math.max(0,Math.floor(Number(arrivedCount)||0));
+        markCompleted(setS,who.shift,arrivalModule||'','AGV_ARRIVAL');
+        setFlowStatus('ACTIVE_FLOW','',count);
+        action('AGV_ARRIVED',`${count} AGV${count===1?'':'s'} arrived to flow`,n=>{
+          const flowState={...(n.agvFlowState||loadAgvFlowState()),[who.shift]:{status:'ACTIVE_FLOW',arrivedCount:count,reason:'',updatedAt:Date.now()}};
+          n.agvFlowState=flowState;
+          persistAgvFlowState(flowState);
+        },`[${who.shift}] [${arrivalModule||'LC001'}] [${count} AGVs arrived]`,false,arrivalModule||'');
+      };
+      const setBusyHold=()=>{
+        const reason=holdReason==='Other'?customReason.trim():holdReason;
+        if(!reason)return;
+        clearCompleted(setS,who.shift,arrivalModule||'',['AGV_ARRIVAL']);
+        markCompleted(setS,who.shift,arrivalModule||'','AGV_BUSY_HOLD');
+        setFlowStatus(holdReason==='AGV Busy / High Queue'?'BUSY':'HOLD_REASON',reason);
+        action('AGV_BUSY_HOLD',`AGV busy / hold: ${reason}`,n=>{
+          const flowState={...(n.agvFlowState||loadAgvFlowState()),[who.shift]:{status:holdReason==='AGV Busy / High Queue'?'BUSY':'HOLD_REASON',arrivedCount:Number(arrivedCount)||0,reason,updatedAt:Date.now()}};
+          n.agvFlowState=flowState;
+          persistAgvFlowState(flowState);
+        },`Reason: ${reason}`,true,arrivalModule||'');
+      };
+      const ready=safeArray(s?.requests).filter(r=>r.status==='Ready for Traveler'&&r.shift===who.shift);
+      const green=safeArray(s?.modules).filter(m=>m.status==='GREEN'&&m.shift===who.shift);
+      const deliver=r=>action('DELIVERED_TO_MODULE',`${r.moduleId} ${r.text} delivered to module`,n=>{
+        const request=n.requests.find(v=>v.id===r.id);request.status='Delivered';request.deliveryState='deliveredToModule';
+        const m=n.modules.find(v=>v.id===r.moduleId);
+        if(r.text.includes('Carton'))m.cartonStatus='Delivered';
+        if(r.item==='Polybags'||r.text.includes('Polybags')){m.polybagStatus='Delivered';m.polybagState='deliveredToModule';}
+        if(r.item==='Material'||r.text.includes('Material')){m.materialStatus='Delivered';m.materialState='deliveredToModule';}
+        if(r.item==='Cut'||r.text.includes('Cut')){m.cutNeedStatus='Delivered';m.cutState='deliveredToModule';}
+      },'Status: Delivered',false,r.moduleId);
+      const dispatch=()=>{
+        if(!selected.length)return;
+        action('AGV_DISPATCH',`AGV batch: ${selected.join(', ')}`,n=>{
+          n.agvBatches.push({id:Date.now(),modules:[...selected],sections:n.modules.filter(m=>selected.includes(m.id)).map(m=>m.section),status:'En Route to FG Store',shift:who.shift});
+          n.modules.forEach(m=>{
+            if(!selected.includes(m.id))return;
+            m.agvLifecycle='En Route to FG Store';
+            const cartonQty=Math.max(0,Number(m.packedQty)||0);
+            m.dispatchedCartons=(Number(m.dispatchedCartons)||0)+1;
+            m.dispatchedQty=(Number(m.dispatchedQty)||0)+cartonQty;
+          });
+          const count=Math.max(Number(arrivedCount)||0,selected.length);
+          const flowState={...(n.agvFlowState||loadAgvFlowState()),[who.shift]:{status:'ACTIVE_FLOW',arrivedCount:count,reason:'',updatedAt:Date.now()}};
+          n.agvFlowState=flowState;
+          persistAgvFlowState(flowState);
+          setArrivedCount(count);
+        },'Lifecycle: Queued → En Route to FG Store',false,selected.join(','));
+        setBatchStatus(selected.join(' • ')+'  •  En Route to FG Store');
+      };
+      return h`<div class="space-y-4">
+        <section class="glass card p-4 space-y-3" aria-label="Traveler AGV control panel">
+          <div class="flex flex-wrap items-end gap-3">
+            <div class="mr-auto"><div class="text-xs tracking-[.25em] text-cyan-300">TRAVELER AGV CONTROL</div><h2 class="text-2xl">${who.shift} • Flow Operations</h2></div>
+            <span class=${'rounded-full px-3 py-1 text-xs font-bold '+(liveFlow.status==='HOLD_REASON'?'bg-red-700':liveFlow.status==='BUSY'?'bg-yellow-500 text-slate-950':'bg-cyan-900 text-cyan-200')}>${liveFlow.status==='HOLD_REASON'?`HOLD: ${liveFlow.reason||'Hold'}`:liveFlow.status==='BUSY'?'BUSY':liveFlow.status==='RETURNING'?'RETURNING':'IN FLOW'} · ${liveFlow.arrivedCount}</span>
+          </div>
+          <div class="grid md:grid-cols-3 gap-3">
+            <label class="text-xs text-slate-400">FLOW STATUS
+              <select class="control" value=${liveFlow.status} onChange=${e=>setFlowStatus(e.target.value==='HOLD_REASON'?'HOLD_REASON':e.target.value,liveFlow.reason||'',arrivedCount)}>
+                ${['ACTIVE_FLOW','BUSY','HOLD_REASON','RETURNING'].map(v=>h`<option key=${v} value=${v}>${v}</option>`)}
+              </select>
+            </label>
+            <label class="text-xs text-slate-400">LOG ARRIVAL MODULE
+              <select class="control" value=${arrivalModule} onChange=${e=>setArrivalModule(e.target.value)}>
+                ${safeArray(s?.modules).filter(m=>m.shift===who.shift).map(m=>h`<option key=${m.id} value=${m.id}>${m.id} • ${m.section||'Section 1'}</option>`)}
+              </select>
+            </label>
+            <div class="text-xs text-slate-400">ARRIVED AGV COUNT
+              <div class="flex gap-2 mt-1"><button class="btn !min-h-[42px] w-12" onClick=${()=>setArrivedCount(v=>Math.max(0,(Number(v)||0)-1))}>−</button><input class="control text-center" type="number" min="0" value=${arrivedCount} onInput=${e=>setArrivedCount(Math.max(0,Math.floor(Number(e.target.value)||0)))}/><button class="btn !min-h-[42px] w-12" onClick=${()=>setArrivedCount(v=>(Number(v)||0)+1)}>+</button></div>
+            </div>
+          </div>
+          <div class="grid md:grid-cols-2 gap-3">
+            <div class="flex items-center gap-2"><button class=${'btn !bg-cyan-700 '+(arrivalSubmitted?'submitted-action':'')} disabled=${arrivalSubmitted} onClick=${()=>{clearCompleted(setS,who.shift,arrivalModule||'',['AGV_BUSY_HOLD']);logArrival()}}>Log Arrival to Flow</button>${arrivalSubmitted&&h`<span class="submitted-pill">Logged</span>`}</div>
+            <div class="flex gap-2">
+              <select class="control" value=${holdReason} onChange=${e=>setHoldReason(e.target.value)}>
+                ${['AGV Busy / High Queue','Battery Charging','Path Blocked / Obstruction','AQL Fail / Rework Hold','FG Store Full','Other'].map(v=>h`<option key=${v}>${v}</option>`)}
+              </select>
+            </div>
+          </div>
+          ${holdReason==='Other'&&h`<input class="control" placeholder="Custom busy / hold reason" value=${customReason} onInput=${e=>setCustomReason(e.target.value)}/>`}
+          <div class="flex items-center gap-2"><button class=${'btn !bg-rose-700 '+(holdSubmitted?'submitted-action':'')} disabled=${holdSubmitted||(holdReason==='Other'&&!customReason.trim())} onClick=${setBusyHold}>Set Busy / Hold</button>${holdSubmitted&&h`<span class="submitted-pill">Hold Set</span>`}</div>
+        </section>
+        <div class="grid md:grid-cols-2 gap-4">
+          <section class="glass card p-4"><div class="text-xs tracking-[.25em] text-sky-400">FEEDING QUEUE</div><h2 class="text-2xl">Delivered to Module</h2>
+            ${ready.length===0&&h`<p class="text-slate-400 mt-4">No ready traveler pickups.</p>`}
+            ${ready.map(r=>h`<div key=${r.id} class="mt-3 flex items-center gap-3 border-t border-slate-700/60 pt-3"><div class="mr-auto"><b>${r.moduleId}</b> ${r.text}<div class="text-xs text-slate-400">${r.shift}</div></div><div class="flex items-center gap-2"><button class=${'btn '+(r.status==='Delivered'?'submitted-action':'')} disabled=${r.status==='Delivered'} onClick=${()=>deliver(r)}>Delivered to Module</button>${r.status==='Delivered'&&h`<span class="submitted-pill">Delivered</span>`}</div></div>`)}
+          </section>
+          <section class="glass card p-4"><div class="text-xs tracking-[.25em] text-sky-400">AGV DISPATCH</div><h2 class="text-2xl">Multi-Module Batch</h2>
+            ${green.map(m=>h`<label key=${m.id} class="flex items-center gap-3 py-2"><input type="checkbox" class="w-5 h-5" checked=${selected.includes(m.id)} onChange=${()=>setSelected(selected.includes(m.id)?selected.filter(v=>v!==m.id):[...selected,m.id])}/><span><b>${m.id}</b> ${m.brand} • ${m.styleCode}</span></label>`)}
+            ${green.length===0&&h`<p class="text-slate-400 mt-3">No GREEN modules available.</p>`}
+            <div class="flex items-center gap-2 mt-3"><button class=${'btn w-full '+(!selected.length?'submitted-action':'!bg-green-700')} disabled=${!selected.length} onClick=${dispatch}>Dispatch AGV Batch</button>${batchStatus&&h`<span class="submitted-pill">${batchStatus.includes('Returned')?'Returned':'Dispatched'}</span>`}</div>
+          </section>
+        </div>
+        <section class="glass card p-4" aria-label="Traveler live AGV track">
+          ${(()=>{
+            const status=liveFlow.status||'ACTIVE_FLOW';
+            const paused=status==='BUSY'||status==='HOLD_REASON';
+            const red=status==='HOLD_REASON';
+            return h`<div class="relative overflow-hidden rounded-xl border border-slate-700/60 bg-slate-950/70 px-5 py-5">
+              <div class="flex justify-between mb-3"><b class="text-cyan-300">AGVs in Flow: ${status==='ACTIVE_FLOW'?liveFlow.arrivedCount:0}</b><span class="text-xs text-slate-300">Arrived: ${liveFlow.arrivedCount}</span><span class=${'text-xs font-bold '+(red?'text-red-400':status==='BUSY'?'text-yellow-300':'text-cyan-300')}>${status==='HOLD_REASON'?`HOLD: ${liveFlow.reason||'Hold'}`:status==='BUSY'?'BUSY':status==='RETURNING'?'RETURNING':'IN FLOW · '+liveFlow.arrivedCount}</span></div>
+              ${status==='BUSY'&&h`<div class="busy-beacon absolute left-5 top-4 h-4 w-4 rounded-full bg-yellow-400"></div>`}
+              ${status==='HOLD_REASON'&&h`<div class="hold-pulse absolute left-5 top-4 rounded bg-red-700 px-2 py-1 text-[10px] font-bold">PAUSE</div>`}
+              <svg viewBox="0 0 520 100" class="w-full h-[100px]" aria-label="Animated AGV track">
+                <path d="M20 70 H500" fill="none" stroke=${red?'#EF4444':status==='BUSY'?'#FACC15':'#22D3EE'} stroke-width="6" stroke-dasharray="12 8" class=${paused?'':'route-flow'}/>
+                <g class=${paused?'':'agv-flow-active'} transform="translate(20,43)">
+                  <rect x="0" y="0" width="54" height="28" rx="7" fill=${red?'#EF4444':status==='BUSY'?'#FACC15':'#22D3EE'}/>
+                  <text x="27" y="18" text-anchor="middle" fill="#070B12" font-size="10" font-weight="700">AGV ×${liveFlow.arrivedCount}</text>
+                </g>
+                ${status==='RETURNING'&&h`<path d="M500 78 C500 100 20 100 20 78" fill="none" stroke="#EF4444" stroke-width="4" stroke-dasharray="8 6" class="route-flow"/>`}
+              </svg>
+              ${liveFlow.status==='BUSY'&&h`<div class="text-xs text-yellow-300">Busy beacon active — forward movement paused</div>`}
+              ${liveFlow.status==='HOLD_REASON'&&h`<div class="text-xs text-red-300">Hold: ${liveFlow.reason||'Reason not set'}</div>`}
+            </div>`;
+          })()}
+        </section>
+        ${batchStatus&&h`<div class="glass card p-4"><div class="text-xs text-slate-400">AGV LIFECYCLE</div><div class="cond text-2xl">${batchStatus}</div></div>`}
+      </div>`;
+    }
+
+    function Mechanic({s,setS,who,setToasts}) {
+      const todays=safeArray(s?.breakdowns).filter(b=>(!b.department||b.department==='MECHANIC')&&b.shift===who.shift&&new Date(b.reportedAt).toDateString()===today());
+      const action=(kind,message,mutation,details='',moduleId='')=>{
+        const item=emit(setS,who,kind,message,mutation,details,moduleId,kind==='BREAKDOWN_RESOLVED');notify(setToasts,item);
+      };
+      return h`<div class="space-y-3">
+        <div><div class="text-xs tracking-[.25em] text-sky-400">MAINTENANCE</div><h2 class="text-3xl">Today's Breakdowns</h2></div>
+        ${todays.length===0&&h`<div class="glass card p-6 text-slate-400">No breakdowns reported today.</div>`}
+        ${todays.map(b=>{
+          const repeat=safeArray(s?.breakdowns).filter(v=>new Date(v.reportedAt).toDateString()===today()&&v.moduleId===b.moduleId&&v.machine===b.machine).length>1;
+          return h`<div key=${b.id} class=${'glass card p-4 flex flex-wrap items-center gap-4 '+(b.status==='Open'&&b.remainingSeconds===0?'glow-red border-red-500/40':'')}>
+            <div class="mr-auto"><div class="cond text-3xl">${b.moduleId} • ${b.section || 'Section 1'} • ${b.machine}</div><div class="text-xs text-slate-400">${b.shift} • ${new Date(b.reportedAt).toLocaleTimeString()}</div>${repeat&&h`<span class="inline-block mt-2 rounded bg-red-900/70 px-2 py-1 text-xs text-red-200">Repeat Breakdown</span>`}</div>
+            ${b.status!=='Resolved'?h`<div class=${'cond text-4xl '+(b.remainingSeconds===0?'text-red-400 blink':'')}>${toTime(b.remainingSeconds)}</div>`:h`<div class="text-green-400 font-bold">Resolved</div>`}
+            <span class=${'rounded-full px-3 py-1 text-xs '+(b.status==='Open'?'bg-red-700':b.status==='Attending'?'bg-amber-700':'bg-green-700')}>${b.status}</span>
+            ${b.status==='Open'&&h`<div class="flex items-center gap-2"><button class="btn !bg-amber-700" onClick=${()=>action('BREAKDOWN_ATTENDING',`${b.moduleId} breakdown attending • ${b.machine}`,n=>{const x=n.breakdowns.find(v=>v.id===b.id);x.status='Attending';x.attendingAt=Date.now();},'Status: Attending',b.moduleId)}>Attend Breakdown</button></div>`}
+            ${b.status==='Attending'&&h`<div class="flex items-center gap-2"><button class="submitted-action btn" disabled>Attend Breakdown</button><span class="submitted-pill">Attending</span><button class="btn !bg-green-700" onClick=${()=>action('BREAKDOWN_RESOLVED',`${b.moduleId} breakdown resolved • ${b.machine}`,n=>{const x=n.breakdowns.find(v=>v.id===b.id);x.status='Resolved';x.resolvedAt=Date.now();x.downtimeSeconds=Math.round((x.resolvedAt-x.reportedAt)/1000);},'Status: Resolved',b.moduleId)}>Mark Resolved</button></div>`}
+            ${b.status==='Resolved'&&h`<div class="flex items-center gap-2"><button class="submitted-action btn" disabled>Mark Resolved</button><span class="submitted-pill">Resolved</span></div>`}
+          </div>`;
+        })}
+      </div>`;
+    }
+
+    function DepartmentBreakdownQueue({s,setS,who,setToasts,department}) {
+      const label=department==='BONDING'?'Bonding':'SAW / Pad Print';
+      const todays=safeArray(s?.breakdowns).filter(b=>b.department===department&&new Date(b.reportedAt).toDateString()===today()&&(who.shift==='All Shifts'||b.shift===who.shift));
+      const action=(kind,message,mutation,details='',moduleId='')=>{
+        const item=emit(setS,who,kind,message,mutation,details,moduleId,kind.includes('ATTENDING')?false:false);
+        notify(setToasts,item);
+      };
+      const elapsed=b=>b.status==='Resolved'?Math.max(0,b.downtimeSeconds||0):Math.max(0,Math.round((Date.now()-b.reportedAt)/1000));
+      return h`<div class="space-y-3">
+        <div><div class="text-xs tracking-[.25em] text-sky-400">SPECIALIST QUEUE</div><h2 class="text-3xl">${label} Issues</h2></div>
+        ${todays.length===0&&h`<div class="glass card p-6 text-slate-400">No ${label} issues reported today.</div>`}
+        ${todays.map(b=>{
+          const m=s.modules.find(v=>v.id===b.moduleId);
+          const repeat=safeArray(s?.breakdowns).filter(v=>new Date(v.reportedAt).toDateString()===today()&&v.department===department&&v.moduleId===b.moduleId&&v.machine===b.machine).length>1;
+          const attendingKind=department==='BONDING'?'BONDING_ATTENDING':'SAW_ATTENDING';
+          const resolvedKind=department==='BONDING'?'BONDING_RESOLVED':'SAW_RESOLVED';
+          return h`<div key=${b.id} class=${'glass card p-4 flex flex-wrap items-center gap-4 '+(b.status==='Open'&&b.remainingSeconds===0?'glow-red border-red-500/40':'')}>
+            <div class="mr-auto">
+              <div class="cond text-3xl">${b.moduleId} • ${b.section || 'Section 1'}</div>
+              <div class="font-semibold">${m?.brand||'Unassigned'} • ${m?.styleCode||'No Style'}</div>
+              <div class="text-sm text-sky-300">${b.machine}</div>
+              <div class="text-xs text-slate-400">${b.shift} • ${new Date(b.reportedAt).toLocaleTimeString()}</div>
+              ${repeat&&h`<span class="inline-block mt-2 rounded bg-red-900/70 px-2 py-1 text-xs text-red-200">Repeat Breakdown</span>`}
+            </div>
+            ${b.status!=='Resolved'?h`<div><div class=${'cond text-4xl '+(b.remainingSeconds===0?'text-red-400 blink':'')}>${toTime(b.remainingSeconds)}</div><div class="text-[10px] text-slate-400 text-right">SLA LEFT</div></div>`:h`<div/>`}
+            <div class="text-right"><div class="cond text-3xl text-amber-300">${toTime(elapsed(b))}</div><div class="text-[10px] text-slate-400">DOWNTIME</div></div>
+            <span class=${'rounded-full px-3 py-1 text-xs '+(b.status==='Open'?'bg-red-700':b.status==='Attending'?'bg-amber-700':'bg-green-700')}>${b.status}</span>
+            ${b.status==='Open'&&h`<button class="btn !bg-amber-700" onClick=${()=>action(attendingKind,`${b.moduleId} ${department} issue attending • ${b.machine}`,n=>{const x=n.breakdowns.find(v=>v.id===b.id);x.status='Attending';x.attendingAt=Date.now();},'Status: Attending',b.moduleId)}>Attend</button>`}
+            ${b.status==='Attending'&&h`<div class="flex items-center gap-2"><button class="submitted-action btn" disabled>Attend</button><span class="submitted-pill">Attending</span><button class="btn !bg-green-700" onClick=${()=>action(resolvedKind,`${b.moduleId} ${department} issue resolved • ${b.machine}`,n=>{const x=n.breakdowns.find(v=>v.id===b.id);x.status='Resolved';x.resolvedAt=Date.now();x.downtimeSeconds=Math.max(0,Math.round((x.resolvedAt-x.reportedAt)/1000));},'Status: Resolved',b.moduleId)}>Mark Resolved</button></div>`}
+            ${b.status==='Resolved'&&h`<div class="flex items-center gap-2"><button class="submitted-action btn" disabled>Mark Resolved</button><span class="submitted-pill">Resolved</span></div>`}
+          </div>`;
+        })}
+      </div>`;
+    }
+
+    function Dashboard({s, shiftFilter}) {
+      const [tab,setTab]=useState('Andon Live Board');
+      const [stageFilter,setStageFilter]=useState('');
+      const [isDispatchBreakdownOpen,setIsDispatchBreakdownOpen]=useState(false);
+      const allModules=safeArray(s?.modules);
+      const allBreakdowns=safeArray(s?.breakdowns);
+      const allAuditLogs=safeArray(s?.auditLogs);
+      const allDefectEvents=safeArray(s?.defectEvents);
+      const modules=allModules.filter(m=>m&&m.shift&&(m.brand||m.status!=='IDLE')&&(shiftFilter==='All Shifts'||m.shift===shiftFilter));
+      const stageNames=['Cutting','RM','AQL','Pickup','AGV','FG'];
+      const stageCounts=stageNames.reduce((acc,name)=>{acc[name]=modules.filter(m=>stageOfModule(m)==name).length;return acc;}, {});
+      const boardModules=stageFilter?modules.filter(m=>stageOfModule(m)==stageFilter):modules;
+      const breakdowns=allBreakdowns.filter(b=>new Date(b.reportedAt).toDateString()===today()&&(shiftFilter==='All Shifts'||b.shift===shiftFilter));
+      const breaches=breakdowns.filter(b=>b.remainingSeconds===0).length;
+      const filteredDefects=allDefectEvents.filter(d=>shiftFilter==='All Shifts'||d.shift===shiftFilter);
+      const defectCounts=filteredDefects.reduce((acc,d)=>{acc[d.reason||d.name]=(acc[d.reason||d.name]||0)+1;return acc;}, {});
+      const pareto=Object.entries(defectCounts).sort((a,b)=>b[1]-a[1]);
+      const agvFlows=s?.agvFlowState||loadAgvFlowState();
+      const moduleMetrics=modules.map(m=>{
+        const cartons=Math.max(0,Number(m.dispatchedCartons)||0);
+        const sentQty=Math.max(0,Number(m.dispatchedQty)||0);
+        const pendingQty=m.agvLifecycle==='Returned to Pool'?0:Math.max(0,(Number(m.packedQty)||0)-(Number(m.dispatchedQty)||0));
+        const target=Math.max(0,Number(m.dailyTargetQty)||0);
+        return {m,cartons,sentQty,pendingQty,target,remaining:Math.max(0,target-sentQty)};
+      });
+      const totalCartonsSent=moduleMetrics.reduce((sum,v)=>sum+v.cartons,0);
+      const lineBalanceQty=moduleMetrics.reduce((sum,v)=>sum+v.pendingQty,0);
+      const lineBalanceCartons=moduleMetrics.reduce((sum,v)=>sum+(v.pendingQty>0?1:0),0);
+      const dashboardFlow=shiftFilter==='Shift B'?agvFlows['Shift B']:shiftFilter==='Shift A'?agvFlows['Shift A']:((()=>{
+        const priority=['HOLD_REASON','BUSY','RETURNING','ACTIVE_FLOW'];
+        const active=[agvFlows['Shift A']||{},agvFlows['Shift B']||{}].sort((a,b)=>priority.indexOf(a.status)-priority.indexOf(b.status))[0]||{};
+        return {
+          status:active.status||'ACTIVE_FLOW',
+          arrivedCount:(Number(agvFlows['Shift A']?.arrivedCount)||0)+(Number(agvFlows['Shift B']?.arrivedCount)||0),
+          reason:active.reason||''
+        };
+      })());
+      const exportCSV=()=>{
+        const logs=allAuditLogs.filter(l=>shiftFilter==='All Shifts'||l.shift===shiftFilter);
+        const rows=[['Shift','Module','Section','Brand','Style','Status','Defect Reason','Breakdown Downtime (min)','Acting Role'],...modules.map(m=>{
+          const mBreakdowns=breakdowns.filter(b=>b.moduleId===m.id);
+          const downtime=Math.round(mBreakdowns.reduce((sum,b)=>sum+(b.downtimeSeconds||0),0)/60);
+          const latestLog=logs.find(l=>l.moduleId===m.id);
+          const defectEvent=(s.defectEvents||[]).filter(d=>d.shift===m.shift).at(-1);
+          return [m.shift,m.id,m.section||'',m.brand||'',m.styleCode||'',STATUS[m.status].label,defectEvent?.reason||'',downtime,latestLog?.department||''];
+        })];
+        const csv=rows.map(r=>r.map(v=>'"'+String(v||'').replaceAll('"','""')+'"').join(',')).join('\n');
+        const blob=new Blob([csv],{type:'text/csv'});const url=URL.createObjectURL(blob);const a=document.createElement('a');
+        a.href=url;a.download=`shift-handover-${shiftFilter.replaceAll(' ','-')}.csv`;a.click();URL.revokeObjectURL(url);
+      };
+      return h`<div class="space-y-4">
+        <nav class="flex flex-wrap gap-2">
+          ${['Andon Live Board','Analytics & Defect Pareto','Audit Logs','Shift Handover'].map(v=>h`<button key=${v} class=${'btn '+(tab===v?'!bg-sky-700':'')} onClick=${()=>setTab(v)}>${v}</button>`)}
+        </nav>
+        ${tab==='Andon Live Board'&&h`<div class="space-y-4">
+          <section class="glass card p-4" style=${{minHeight:'220px'}}>
+            <div class="flex items-center gap-4">
+              <div class="flex flex-col gap-2" aria-label="Vertical six-bulb traffic light">
+                ${[
+                  ['#EF4444','rgba(239,68,68,.48)','RED'],
+                  ['#A855F7','rgba(168,85,247,.35)','PURPLE'],
+                  ['#FACC15','rgba(250,204,21,.35)','YELLOW'],
+                  ['#38BDF8','rgba(56,189,248,.30)','BLUE'],
+                  ['#FB923C','rgba(251,146,60,.38)','ORANGE'],
+                  ['#22C55E','rgba(34,197,94,.35)','GREEN']
+                ].map(([color,glow,label])=>h`<div key=${label} class=${'traffic-bulb '+(modules.some(m=>m.status===label)?'active':'')} style=${{background:color,'--bulb-glow':glow}} title=${label}></div>`)}
+              </div>
+              <div class="relative w-full min-h-[180px]">
+                <svg viewBox="0 0 760 180" class="w-full h-[180px]" aria-label="Six-stage animated carton route">
+                  ${[
+                    [70,'Cutting','#F59E0B'],
+                    [200,'RM','#14B8A6'],
+                    [330,'AQL','#F97316'],
+                    [460,'Pickup','#22D3EE'],
+                    [590,'AGV','#22D3EE'],
+                    [700,'FG','#22C55E']
+                  ].map(([x,label,color])=>h`<g key=${label} class=${stageFilter===label?'stage-active-ring':''}><circle cx=${x} cy="90" r="31" fill="none" stroke=${stageFilter===label?'#38BDF8':'#1E293B'} stroke-width="3"/><circle cx=${x} cy="90" r="24" fill=${color}/><text x=${x} y="94" text-anchor="middle" fill="#070B12" font-size="11" font-weight="700">${label}</text></g>`)}
+                  <path d="M94 90 H176 M224 90 H306 M354 90 H436 M484 90 H566 M614 90 H676" stroke="#38BDF8" stroke-width="5" stroke-dasharray="8 6" fill="none" class="route-flow"/>
+                  <circle r="7" fill="#F8FAFC" class="carton-sprite"/>
+                  <path d="M700 118 C700 158 70 158 70 118" stroke="#EF4444" stroke-width="4" stroke-dasharray="8 6" fill="none" marker-end="url(#reworkArrow)" class="route-flow"/>
+                  <defs><marker id="reworkArrow" markerWidth="8" markerHeight="8" refX="4" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 Z" fill="#EF4444"/></marker></defs>
+                </svg>
+                <div class="absolute inset-x-0 bottom-0 grid grid-cols-6 gap-1 text-center">
+                  ${stageNames.map(name=>h`<button key=${name} class=${'px-1 py-1 rounded-lg text-xs font-bold '+(stageFilter===name?'bg-sky-700 text-white':'bg-slate-800/90 text-slate-300')} onClick=${()=>setStageFilter(v=>v===name?'':name)}>${name}<br/><b class="text-sky-300">${stageCounts[name]||0}</b></button>`)}
+                </div>
+              </div>
+            </div>
+            ${stageFilter&&h`<div class="mt-3 flex items-center gap-2"><span class="rounded-full px-3 py-1 text-xs font-bold bg-sky-900/80 border border-sky-500/30">Active filter: ${stageFilter}</span><button class="btn !min-h-[34px] text-xs" onClick=${()=>setStageFilter('')}>Clear Filter</button></div>`}
+          </section>
+          <section class="glass card p-4" aria-label="Dedicated AGV route track">
+            <div class="flex items-center mb-3"><div><div class="text-xs text-cyan-300 tracking-[.22em]">LIVE AGV ROUTE</div><h2 class="text-2xl">Queued → En Route to FG → Return to Pool</h2></div></div>
+            <div class="flex flex-wrap gap-2 mb-3">
+              <b class="text-cyan-300">AGVs in Flow: ${dashboardFlow.status==='ACTIVE_FLOW'?dashboardFlow.arrivedCount:0}</b>
+              <span class="text-xs text-slate-300">Arrived: ${dashboardFlow.arrivedCount}</span>
+              <span class=${'rounded-full px-2 py-1 text-[10px] font-bold '+(dashboardFlow.status==='HOLD_REASON'?'bg-red-700':dashboardFlow.status==='BUSY'?'bg-yellow-500 text-slate-950':'bg-cyan-900 text-cyan-200')}>${dashboardFlow.status==='HOLD_REASON'?`HOLD: ${dashboardFlow.reason||'Hold'}`:dashboardFlow.status==='BUSY'?'BUSY':dashboardFlow.status==='RETURNING'?'RETURNING':'IN FLOW · '+dashboardFlow.arrivedCount}</span>
+            </div>
+            <div class="relative overflow-hidden rounded-xl border border-slate-700/60 bg-slate-950/70 px-5 py-5">
+              <div class=${'absolute left-8 right-8 top-1/2 h-1 -translate-y-1/2 '+(dashboardFlow.status==='HOLD_REASON'?'bg-red-700':dashboardFlow.status==='BUSY'?'bg-yellow-500':'bg-cyan-900')}></div>
+              <div class="relative flex justify-between items-center">
+                ${['Queued','En Route to FG','Return to Pool'].map((stage,index)=>h`<div key=${stage} class="z-10 text-center"><div class=${'mx-auto h-10 w-10 rounded-full border-2 '+(index===1?'bg-cyan-500 border-cyan-300 stage-active-ring':index===2?'bg-green-600 border-green-300':'bg-slate-700 border-slate-400')}></div><div class="mt-2 text-xs font-bold">${stage}</div></div>`)}
+              </div>
+              ${dashboardFlow.status==='BUSY'&&h`<div class="busy-beacon absolute left-5 top-3 h-4 w-4 rounded-full bg-yellow-400"></div>`}
+              ${dashboardFlow.status==='HOLD_REASON'&&h`<div class="hold-pulse absolute left-5 top-3 rounded bg-red-700 px-2 py-1 text-[10px] font-bold">PAUSE</div>`}
+              <div class=${'agv-sprite absolute left-8 bottom-2 h-6 w-12 rounded-md border text-[9px] text-center leading-6 '+((dashboardFlow.status==='BUSY'||dashboardFlow.status==='HOLD_REASON')?'agv-flow-paused':'')} style=${{animationDuration:'7s',borderColor:dashboardFlow.status==='HOLD_REASON'?'#EF4444':dashboardFlow.status==='BUSY'?'#FACC15':'#22D3EE',background:dashboardFlow.status==='HOLD_REASON'?'#EF4444':dashboardFlow.status==='BUSY'?'#FACC15':'#0E7490'}}>AGV ×${dashboardFlow.arrivedCount}</div>
+              ${dashboardFlow.status==='RETURNING'&&h`<div class="absolute left-8 right-8 bottom-0 h-8 border-b-4 border-red-500 rounded-b-full route-flow"></div>`}
+              ${dashboardFlow.status==='HOLD_REASON'&&h`<div class="mt-2 text-xs text-red-300">Hold: ${dashboardFlow.reason||'Reason not set'}</div>`}
+            </div>
+            ${safeArray(s?.agvBatches).slice(-3).map(batch=>h`<div key=${batch.id} class="mt-2 text-xs text-slate-300">${batch.modules.join(', ')} • ${batch.status}</div>`)}
+          </section>
+          <div class="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-8 gap-3">
+            ${[
+              ['Active Packing',modules.filter(m=>['BLUE','YELLOW'].includes(m.status)).length,'#3b82f6'],
+              ['Pending AQL',modules.filter(m=>m.status==='ORANGE').length,'#f97316'],
+              ['Ready for AGV',modules.filter(m=>m.status==='GREEN').length,'#22c55e'],
+              ['QCO Active',modules.filter(m=>m.qcoActive).length,'#a855f7'],
+              ["Today's Breakdowns",breakdowns.length,'#ef4444'],
+              ['SLA Breaches',breaches,'#ef4444'],
+              ['Total Cartons Sent',totalCartonsSent,'#22D3EE'],
+              ['Line Balance / Accumulated Qty',`${lineBalanceCartons} cartons / ${lineBalanceQty} pcs`,'#FACC15']
+            ].map(([label,value,color])=>h`<div key=${label} class="glass card p-4"><div class="cond text-5xl" style=${{color}}>${value}</div><div class="text-xs text-slate-400">${label}</div></div>`)}
+          </div>
+          ${h`<section class="glass card overflow-hidden">
+            <button type="button" class="w-full p-4 text-left flex items-center gap-3 hover:bg-slate-800/40" aria-expanded=${isDispatchBreakdownOpen} aria-controls="dispatch-breakdown-table" onClick=${()=>setIsDispatchBreakdownOpen(v=>!v)}>
+              <span class="mr-auto min-w-0"><span class="block text-xs tracking-[.22em] text-cyan-300">MANAGEMENT LINE BALANCE</span><b class="block text-2xl">Module Dispatch Breakdown</b></span>
+              <span class="rounded-full bg-slate-800 px-2 py-1 text-[10px] whitespace-nowrap">${modules.length} active lines</span>
+              <span class="rounded-full bg-cyan-950/80 border border-cyan-500/30 px-2 py-1 text-[10px] whitespace-nowrap">${totalCartonsSent} cartons sent</span>
+              <span class="text-xl shrink-0">${isDispatchBreakdownOpen?'▾':'▸'}</span>
+            </button>
+            ${isDispatchBreakdownOpen&&h`<div id="dispatch-breakdown-table" class="p-4 pt-0 overflow-x-auto">
+            <table class="w-full text-sm border-collapse">
+              <thead><tr class="border-b border-slate-700">${['Module','Daily Target','Cartons Sent','Sent Qty','Line Balance (Pending)','Remaining'].map(v=>h`<th key=${v} class="text-left p-2">${v}</th>`)}</tr></thead>
+              <tbody>${moduleMetrics.map(({m,cartons,sentQty,pendingQty,target,remaining})=>h`<tr key=${m.id} class="border-b border-slate-700/60">
+                <td class="p-2 font-bold">${m.id} • ${m.section||''}</td>
+                <td class="p-2">${target}</td>
+                <td class="p-2">${cartons}</td>
+                <td class="p-2">${sentQty} pcs</td>
+                <td class="p-2"><span class=${pendingQty>0?'text-amber-300 font-bold':'text-slate-400'}>Line Balance: ${pendingQty>0?'1':'0'} ${pendingQty===1?'carton':'cartons'} / ${pendingQty} pcs</span></td>
+                <td class="p-2">${remaining} pcs</td>
+              </tr>`)}</tbody>
+            </table>
+            </div>`}
+          </section>`}
+          ${boardModules.length===0?h`<div class="glass card p-6 text-slate-400 text-center">No manually entered module activity</div>`:h`          <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">${boardModules.map(m=>h`<${ModuleTile} key=${m.id} m=${m}/>`)}</div>`}
+        </div>`}
+        ${tab==='Analytics & Defect Pareto'&&h`<div class="glass card p-5 min-h-[260px]">
+          <h2 class="text-2xl">Defect Pareto</h2>
+          ${safeArray(pareto).length?pareto.map(([name,count])=>h`<div key=${name} class="mt-4"><div class="flex text-sm"><span>${name}</span><b class="ml-auto">${count}</b></div><div class="h-3 mt-2 rounded-full bg-slate-950"><div class="h-full rounded-full bg-red-500" style=${{width:`${count/Math.max(1,pareto[0]?.[1]||1)*100}%`}}></div></div></div>`):h`<p class="mt-6 text-slate-400">No defect records for this filter.</p>`}
+        </div>`}
+        ${tab==='Audit Logs'&&h`<div class="glass card p-4 space-y-2">
+          ${s.auditLogs.filter(l=>shiftFilter==='All Shifts'||l.shift===shiftFilter).map(l=>h`<div key=${l.id} class="border-b border-slate-700/50 py-3"><span class="text-xs text-slate-400 mr-2">${l.shift} • ${l.time}</span><b>${l.message}</b>${l.details&&h`<span class="ml-2 text-amber-300 text-sm">${l.details}</span>`}</div>`)}
+          ${s.auditLogs.filter(l=>shiftFilter==='All Shifts'||l.shift===shiftFilter).length===0&&h`<p class="text-slate-400">No audit records.</p>`}
+        </div>`}
+        ${tab==='Shift Handover'&&h`<div class="glass card p-5">
+          <div class="text-xs tracking-[.25em] text-sky-400">SHIFT HANDOVER</div><h2 class="text-3xl">${shiftFilter}</h2>
+          <p class="text-slate-400 my-3">${today()}</p>
+          <div class="flex flex-wrap gap-2 no-print"><button class="btn" onClick=${exportCSV}><${I.Download}/>Export CSV</button><button class="btn" onClick=${()=>window.print()}><${I.Printer}/>Print View</button></div>
+          <div class="mt-5 overflow-x-auto"><table class="w-full text-sm border-collapse"><thead><tr class="border-b border-slate-700">${['Shift','Module','Section','Brand','Style','Status','Defect Reason','Breakdown Downtime (min)','Acting Role'].map(v=>h`<th key=${v} class="text-left p-2">${v}</th>`)}</tr></thead><tbody>${modules.map(m=>{
+            const mBreakdowns=breakdowns.filter(b=>b.moduleId===m.id);
+            const downtime=Math.round(mBreakdowns.reduce((sum,b)=>sum+(b.downtimeSeconds||0),0)/60);
+            const latestLog=s.auditLogs.find(l=>l.moduleId===m.id&&(shiftFilter==='All Shifts'||l.shift===shiftFilter));
+            const defectEvent=(s.defectEvents||[]).filter(d=>d.shift===m.shift).at(-1);
+            return h`<tr key=${m.id} class="border-b border-slate-700/60">${[m.shift,m.id,m.section||'',m.brand||'',m.styleCode||'',STATUS[m.status].label,defectEvent?.reason||'',downtime,latestLog?.department||''].map((v,i)=>h`<td key=${i} class="p-2">${v}</td>`)}</tr>`;
+          })}</tbody></table></div>
+        </div>`}
+      </div>`;
+    }
+
+    class ViewErrorBoundary extends React.Component {
+      constructor(props){super(props);this.state={error:null};}
+      static getDerivedStateFromError(error){return {error};}
+      componentDidCatch(error,info){console.error('[Control Tower view error]',error,info?.componentStack||'');}
+      reset=()=>{
+        try{this.props.onReset?.();}
+        finally{this.setState({error:null});}
+      };
+      render(){
+        if(this.state.error){
+          return h`<main class="min-h-[260px] flex items-center justify-center p-6"><section class="glass card w-full max-w-xl p-6 border border-red-500/40 glow-red"><div class="text-xs text-red-400 font-bold tracking-[.2em]">CONTROL TOWER VIEW ERROR</div><h1 class="text-3xl mt-2">${this.props.name||'Application View'}</h1><pre class="mt-3 whitespace-pre-wrap text-sm text-red-300">${String(this.state.error?.message||this.state.error)}</pre><button class="btn !bg-sky-700 mt-4" onClick=${this.reset}><${I.RotateCcw}/>Reset Demo</button></section></main>`;
+        }
+        return h`<div class="min-h-[260px]">${this.props.children}</div>`;
+      }
+    }
+
+    function ViewBoundary({name,children,onReset}) {
+      return h`<${ViewErrorBoundary} name=${name} onReset=${onReset}>${children}<//>`;
+    }
+
+    function App() {
+      const [s,setS]=useState(initialState);
+      const [who,setWho]=useState(null);
+      const [toasts,setToasts]=useState([]);
+      const [shiftFilter,setShiftFilter]=useState('All Shifts');
+      const [autoDemo,setAutoDemo]=useState(false);
+      const demoStep=useRef(0);
+      const demoTransitionLog=useRef(new Set());
+      const resetDemo=()=>{
+        setAutoDemo(false);
+        demoStep.current=0;
+        demoTransitionLog.current=new Set();
+        try{localStorage.removeItem('smartCartonAqlState')}catch{}
+        try{localStorage.removeItem(agvStorageKey)}catch{}
+        try{localStorage.removeItem(completedStorageKey)}catch{}
+        try{localStorage.removeItem(dailyTargetStorageKey)}catch{}
+        try{localStorage.removeItem('smartCartonReadState')}catch{}
+        setS(initialState());
+        setToasts([]);
+        setShiftFilter('All Shifts');
+        setWho(null);
+      };
+      const handleLogin=(session)=>{
+        if(session.role==='TL'&&session.mod&&session.brand&&session.styleCode&&session.section){
+          setS(p=>{
+            const targets=loadDailyTargets();
+            const key=`${session.shift}:${session.mod}`;
+            return {...p,modules:safeArray(p?.modules).map(m=>m.id===session.mod?({...m,brand:session.brand,styleCode:session.styleCode,section:session.section,shift:session.shift,status:'IDLE',packedQty:0,aqlMinutesRemaining:0,aqlPassed:false,pickup:false,dailyTargetQty:Math.max(0,Number(targets[key])||0)}):m)};
+          });
+        }
+        setWho(session);
+      };
+      useEffect(()=>{
+        if(!autoDemo)return;
+        demoTransitionLog.current=new Set();
+        const run=()=>{
+          demoStep.current=(demoStep.current+1)%6;
+          const step=demoStep.current;
+          const ids=MODULE_IDS.slice(0,36);
+          const brands=['MeUndies',"Victoria's Secret",'Tommy John'];
+          setS(prev=>{
+            const next=structuredClone(prev);
+            const cycleKeys=new Set();
+            ids.forEach((id,index)=>{
+              const m=next.modules.find(v=>v.id===id);
+              if(!m)return;
+              const phase=(index+demoStep.current)%6;
+              m.brand=brands[index%brands.length];
+              m.styleCode=`M${100+Number(m.id.slice(2))}`;
+              m.section=`Section ${((index)%4)+1}`;
+              m.shift=index%2?'Shift B':'Shift A';
+              const prior=m.status;
+              if(phase===0){
+                m.status='YELLOW';m.packedQty=index%5===0?40:80;m.cutState='requested';m.aqlPassed=false;m.agvLifecycle='';
+              }else if(phase===1){
+                m.status='BLUE';m.packedQty=index%5===0?60:100;m.aqlPassed=false;m.agvLifecycle='';
+              }else if(phase===2){
+                m.status='ORANGE';m.packedQty=100;m.aqlPassed=false;m.pickup=false;m.aqlMinutesRemaining=5400;
+              }else if(phase===3){
+                m.status=index%7===0?'RED':'GREEN';
+                m.aqlPassed=m.status==='GREEN';m.failed=m.status==='RED';m.pickup=false;m.aqlMinutesRemaining=0;
+                if(index%9===0&&!next.breakdowns.some(b=>b.moduleId===id&&b.status!=='Resolved')){
+                  next.breakdowns.unshift({id:Date.now()+index,moduleId:id,section:m.section,department:'MECHANIC',machine:'Overlock',compositeKey:`${m.shift}:${id}:MECHANIC:Overlock`,status:'Open',shift:m.shift,reportedAt:Date.now(),attendingAt:null,resolvedAt:null,remainingSeconds:900,breached:false,demo:true});
+                }
+              }else if(phase===4){
+                m.status='GREEN';m.aqlPassed=true;m.agvLifecycle='En Route to FG Store';
+                m.dispatchedCartons=(Number(m.dispatchedCartons)||0)+1;
+                m.dispatchedQty=(Number(m.dispatchedQty)||0)+(Number(m.packedQty)||0);
+                next.agvBatches.push({id:Date.now()+index,modules:[id],sections:[m.section],status:'En Route to FG Store',shift:m.shift});
+              }else{
+                m.agvLifecycle='Returned to Pool';m.status='YELLOW';m.packedQty=0;m.aqlPassed=false;m.pickup=false;
+              }
+              if(index%6!==demoStep.current%6)return;
+              const label=['Cut/RM request','Packed to 100 pcs','AQL audit offered','AQL pass/fail decision','AGV dispatched','Returned to pool'][phase];
+              const kind=phase===0?'CUT_REQUESTED':phase===1?'AGV_EN_ROUTE':phase===2?'AQL_OFFER':phase===3?(m.status==='GREEN'?'AQL_PASS':'AQL_FAIL'):phase===4?'AGV_DISPATCH':'AGV_EN_ROUTE';
+              const transitionKey=`${demoStep.current}:${id}:${kind}:${m.status}`;
+              if(cycleKeys.has(transitionKey)||demoTransitionLog.current.has(transitionKey)||prior===m.status&&phase!==4&&phase!==5)return;
+              cycleKeys.add(transitionKey);
+              demoTransitionLog.current.add(transitionKey);
+              const stamp=`[${m.shift}] [${m.id} • ${m.section}] [Presentation Demo] [${m.brand} • ${m.styleCode}] ${label}`;
+              const idn=`demo-${demoStep.current}-${id}-${kind}`;
+              next.auditLogs.unshift({id:idn,time:new Date().toLocaleTimeString(),shift:m.shift,section:m.section,department:'Presentation Demo',message:stamp,details:'Auto Demo',kind,moduleId:m.id});
+              next.notifications.unshift({id:idn,kind,shift:m.shift,section:m.section,moduleId:m.id,details:'Auto Demo',critical:kind==='AQL_FAIL',time:new Date().toLocaleTimeString(),message:stamp,recipientRoles:[...new Set([...(recipients[kind]||[]),'MANAGEMENT','DASHBOARD'])],read:false,readBy:[]});
+            });
+            const routeModules=next.modules.filter(m=>ids.includes(m.id)&&m.agvLifecycle==='En Route to FG Store');
+            const arriving=routeModules.length;
+            const flowState={...(next.agvFlowState||loadAgvFlowState())};
+            ['Shift A','Shift B'].forEach(shift=>{
+              const count=routeModules.filter(m=>m.shift===shift).length;
+              flowState[shift]={status:count>0?'ACTIVE_FLOW':'ACTIVE_FLOW',arrivedCount:count,reason:'',updatedAt:Date.now()};
+            });
+            next.agvFlowState=flowState;
+            const dispatchCount=next.agvBatches.filter(b=>b.status==='En Route to FG Store').length;
+            if(dispatchCount>0&&arriving===0)next.agvBatches=next.agvBatches.map(b=>({...b,status:'Returned to Pool'}));
+            demoTransitionLog.current=cycleKeys;
+            return next;
+          });
+        };
+        run();
+        const timer=setInterval(run,3500);
+        return()=>clearInterval(timer);
+      },[autoDemo]);
+      return h`<${ViewBoundary} name="Smart Carton Flow — Top Level" onReset=${resetDemo}><main class="p-3 md:p-5 max-w-[1800px] mx-auto">
+        ${!who?h`<${ViewBoundary} name="Portal Login" onReset=${resetDemo}><${Login} onLogin=${handleLogin}/><//>`:h`
+          <${Header} who=${who} s=${s} setS=${setS} setWho=${setWho} setToasts=${setToasts} shiftFilter=${shiftFilter} setShiftFilter=${setShiftFilter} autoDemo=${autoDemo} setAutoDemo=${setAutoDemo}/>
+          ${who.role==='TL'?h`<${ViewBoundary} name="ModuleTLView" onReset=${resetDemo}><${Leader} s=${s} setS=${setS} who=${who} setWho=${setWho} setToasts=${setToasts}/><//>`:
+            who.role==='CUT'?h`<${ViewBoundary} name="CuttingView" onReset=${resetDemo}><${DepartmentQueue} s=${s} setS=${setS} who=${who} setToasts=${setToasts} department="CUTTING"/><//>`:
+            who.role==='RM'?h`<${ViewBoundary} name="RMView" onReset=${resetDemo}><${DepartmentQueue} s=${s} setS=${setS} who=${who} setToasts=${setToasts} department="RM_STORE"/><//>`:
+            who.role==='QA'?h`<${ViewBoundary} name="AQLView" onReset=${resetDemo}><${Quality} s=${s} setS=${setS} who=${who} setToasts=${setToasts}/><//>`:
+            who.role==='AGV'?h`<${ViewBoundary} name="TravelerView" onReset=${resetDemo}><${Traveler} s=${s} setS=${setS} who=${who} setToasts=${setToasts}/><//>`:
+            who.role==='MECH'?h`<${ViewBoundary} name="MechanicView" onReset=${resetDemo}><${Mechanic} s=${s} setS=${setS} who=${who} setToasts=${setToasts}/><//>`:
+            who.role==='BOND'?h`<${ViewBoundary} name="BondingView" onReset=${resetDemo}><${DepartmentBreakdownQueue} s=${s} setS=${setS} who=${who} setToasts=${setToasts} department="BONDING"/><//>`:
+            who.role==='SAW'?h`<${ViewBoundary} name="SAWView" onReset=${resetDemo}><${DepartmentBreakdownQueue} s=${s} setS=${setS} who=${who} setToasts=${setToasts} department="SAW"/><//>`:
+            h`<${ViewBoundary} name="DashboardView" onReset=${resetDemo}><${Dashboard} s=${s} shiftFilter=${shiftFilter}/><//>`}
+          <div class="toast-layer fixed right-4 bottom-4 z-50 w-[min(360px,calc(100vw-32px))] space-y-2">
+            ${safeArray(toasts).map(t=>h`<div key=${t.id} class=${'glass card toast-in p-4 '+(t.critical?'glow-red border-red-500/50':'')}>${t.critical&&h`<div class="text-xs text-red-400 blink font-bold">CRITICAL</div>`}<div class="text-sm">${t.message}</div></div>`)}
+          </div>`}
+      </main><//>`;
+    }
+
+    ReactDOM.createRoot(document.getElementById('root')).render(h`<${App}/>`);
+  </script>
+</body>
+</html>
