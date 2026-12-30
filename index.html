@@ -423,6 +423,18 @@
     }
     const toTime = s => `${String(Math.floor(Math.max(0,s)/60)).padStart(2,'0')}:${String(Math.max(0,s)%60).padStart(2,'0')}`;
     const today = () => new Date().toDateString();
+    function barcodeStatusBadge(status) {
+      const normalized=String(status||'').toUpperCase();
+      const styles={
+        'PACKING PROGRESS':'bg-sky-900/80 border border-sky-500/40 text-sky-300',
+        'AQL AUDIT':'bg-amber-900/80 border border-amber-500/40 text-amber-300',
+        'AQL FAIL':'bg-rose-900/80 border border-rose-500/40 text-rose-300',
+        'AQL PASS':'bg-emerald-900/80 border border-emerald-500/40 text-emerald-300',
+        'READY TO TRAVEL':'bg-teal-900/80 border border-teal-500/40 text-teal-300',
+        'WAY TO FG':'bg-indigo-900/80 border border-indigo-500/40 text-indigo-300'
+      };
+      return h`<span class=${'inline-flex whitespace-nowrap rounded-full px-2 py-1 text-[10px] font-bold '+(styles[normalized]||'bg-slate-800 border border-slate-700 text-slate-400')}>${normalized||'AVAILABLE'}</span>`;
+    }
 
     const makeModule = (id, brand, styleCode, section, status, packedQty, shift, aqlSeconds=0, extra={}) => ({
       id, brand, styleCode, section, status, packedQty, targetQty:100, shift, aqlMinutesRemaining:aqlSeconds,
@@ -960,7 +972,7 @@
         const qty=Math.max(1,Math.floor(Number(cartonQty)||0));
         if(!po||!li||qty<1)return;
         setS(p=>{
-          const pool=safeArray(p.barcodePool).map(b=>b.id===available.id?{...b,status:'ASSIGNED_TO_MODULE',moduleId:m.id,section:m.section,productionOrder:po,lineItem:li,cartonQty:qty,shift:who.shift,assignedAt:Date.now()}:b);
+          const pool=safeArray(p.barcodePool).map(b=>b.id===available.id?{...b,status:'PACKING PROGRESS',moduleId:m.id,section:m.section,productionOrder:po,lineItem:li,cartonQty:qty,shift:who.shift,assignedAt:Date.now()}:b);
           const assigned=pool.find(b=>b.id===available.id);
           if(assigned)assigned.barcodeDataUrl=barcodeStickerDataUrl(assigned);
           persistBarcodeState(pool,p.barcodeShiftStarts||{});
@@ -986,7 +998,7 @@
           'Need Polybags':()=>action('NEED_POLYBAGS','requested polybags',n=>{const x=n.modules.find(v=>v.id===m.id);x.polybagStatus='Requested';x.polybagState='requested';n.requests.push({id:Date.now(),moduleId:m.id,section:x.section,item:'Polybags',department:'RM_STORE',text:'Need Polybags',status:'Pending',deliveryState:'requested',shift:who.shift})},'Status: requested'),
           'Need Material':()=>action('NEED_MATERIAL','requested material',n=>{const x=n.modules.find(v=>v.id===m.id);x.materialStatus='Awaiting Traveler Delivery';x.materialState='requested';n.requests.push({id:Date.now(),moduleId:m.id,section:x.section,item:'Material',department:'RM_STORE',text:'Need Material',status:'Pending',deliveryState:'requested',shift:who.shift})},'Status: requested'),
           'Need Cut':()=>action('NEED_CUT','requested cut delivery',n=>{const x=n.modules.find(v=>v.id===m.id);x.cutNeedStatus='Awaiting Traveler Delivery';x.cutState='requested';n.requests.push({id:Date.now(),moduleId:m.id,section:x.section,item:'Cut',department:'CUTTING',text:'Need Cut',status:'Pending',deliveryState:'requested',shift:who.shift})},'Status: requested'),
-          'Offer to Traveler (AGV)':()=>{const live=n=>n.modules.find(v=>v.id===m.id&&v.shift===who.shift&&v.section===section); if(canReadyPickup)action('BARCODE_OFFER_TO_TRAVELER','barcode carton offered to traveler',n=>{const x=live(n);if(x){const offeredAt=Date.now();x.pickup=true;x.offeredToTravelerAt=offeredAt;x.status='GREEN';const linked=safeArray(n.barcodePool).find(b=>b.id===x.barcodeId);if(linked){linked.status='READY_FOR_AGV';persistBarcodeState(n.barcodePool,n.barcodeShiftStarts||{});}const hour=offeredHourBucket(offeredAt,who.shift);const event={id:`${who.shift}:${offeredAt}:${x.barcodeId||x.id}`,barcodeId:x.barcodeId||x.id,moduleId:x.id,section:x.section,shift:who.shift,offeredAt,hourBucket:`H${hour||1}`,isDemoEvent:false,type:'BARCODE_OFFER_TO_TRAVELER',qty:Number(x.cartonQty)||0};n.cartonOfferEvents=dedupeCartonOfferEvents([event,...safeArray(n.cartonOfferEvents)]);persistCartonOfferEvents(n.cartonOfferEvents);n.hourlyEvents=[{id:`${Date.now()}-${x.id}`,shift:who.shift,section:x.section,hour,offeredToTravelerAt:offeredAt,moduleId:x.id,barcodeId:x.barcodeId,type:'BARCODE_OFFER_TO_TRAVELER',qty:Number(x.cartonQty)||0,at:offeredAt},...safeArray(n.hourlyEvents)];persistHourlyEvents(n.hourlyEvents);}},`Barcode ${m.barcodeId} • PO ${m.productionOrder} • Line ${m.lineItem} • Qty ${m.cartonQty}`,m.id,true)}
+          'Offer to Traveler (AGV)':()=>{const live=n=>n.modules.find(v=>v.id===m.id&&v.shift===who.shift&&v.section===section); if(canReadyPickup)action('BARCODE_OFFER_TO_TRAVELER','barcode carton offered to traveler',n=>{const x=live(n);if(x){const offeredAt=Date.now();x.pickup=true;x.offeredToTravelerAt=offeredAt;x.status='GREEN';          const linked=safeArray(n.barcodePool).find(b=>b.id===x.barcodeId);if(linked){linked.status='READY TO TRAVEL';persistBarcodeState(n.barcodePool,n.barcodeShiftStarts||{});}const hour=offeredHourBucket(offeredAt,who.shift);const event={id:`${who.shift}:${offeredAt}:${x.barcodeId||x.id}`,barcodeId:x.barcodeId||x.id,moduleId:x.id,section:x.section,shift:who.shift,offeredAt,hourBucket:`H${hour||1}`,isDemoEvent:false,type:'BARCODE_OFFER_TO_TRAVELER',qty:Number(x.cartonQty)||0};n.cartonOfferEvents=dedupeCartonOfferEvents([event,...safeArray(n.cartonOfferEvents)]);persistCartonOfferEvents(n.cartonOfferEvents);n.hourlyEvents=[{id:`${Date.now()}-${x.id}`,shift:who.shift,section:x.section,hour,offeredToTravelerAt:offeredAt,moduleId:x.id,barcodeId:x.barcodeId,type:'BARCODE_OFFER_TO_TRAVELER',qty:Number(x.cartonQty)||0,at:offeredAt},...safeArray(n.hourlyEvents)];persistHourlyEvents(n.hourlyEvents);}},`Barcode ${m.barcodeId} • PO ${m.productionOrder} • Line ${m.lineItem} • Qty ${m.cartonQty}`,m.id,true)}
         };
         mutations[option]?.();
       };
@@ -1107,7 +1119,7 @@
             ${m.barcodeId?h`<div class="text-xs text-cyan-300">Barcode ${m.barcodeId} • PO ${m.productionOrder||'-'} • Line ${m.lineItem||'-'} • Qty ${m.cartonQty||0}</div>`:h`<div class="text-xs text-amber-300">Link a barcode before AQL</div>`}
             <label class="text-xs text-slate-400">PACKED QTY (NO WEIGHT FIELD)<input class="control" type="number" min="1" max="100" value=${packed} onInput=${e=>setPacked(+e.target.value)}/></label>
             ${packed>0&&packed<100&&h`<div class="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-amber-300 font-bold">PARTIAL CARTON</div>`}
-            <div class="flex items-center gap-2"><button class=${'btn w-full '+(aqlOffered?'submitted-action':'!bg-orange-700')} disabled=${aqlOffered||!m.barcodeId||packed<1||packed>100||m.status==='ORANGE'||m.status==='GREEN'} onClick=${()=>{clearCompleted(setS,who.shift,m.id,['AQL_PASS','AQL_FAIL','READY_TO_PICK']);markCompleted(setS,who.shift,m.id,'AQL_OFFER');action('AQL_OFFER','barcode offered for AQL audit',n=>{const x=n.modules.find(v=>v.id===m.id&&v.shift===who.shift&&v.section===section);if(x){x.packedQty=packed;x.status='ORANGE';x.failed=false;x.aqlPassed=false;x.pickup=false;x.aqlMinutesRemaining=5400;const linked=safeArray(n.barcodePool).find(b=>b.id===x.barcodeId);if(linked){linked.status='IN_AQL';persistBarcodeState(n.barcodePool,n.barcodeShiftStarts||{});}n.hourlyEvents=[{id:`${Date.now()}-${x.id}-offer`,shift:who.shift,section:x.section,hour:Math.max(1,Math.min(8,manualHour)),moduleId:x.id,barcodeId:x.barcodeId,type:'AQL_OFFER',qty:Number(x.cartonQty)||0,at:Date.now()},...safeArray(n.hourlyEvents)];persistHourlyEvents(n.hourlyEvents);persistAqlState(n.modules)}},`Barcode ${m.barcodeId} • PO ${m.productionOrder} • Line ${m.lineItem} • Qty ${m.cartonQty}`,m.id)}}><${I.ClipboardCheck}/>Offer for AQL Audit</button>${aqlOffered&&h`<span class="submitted-pill">Offered</span>`}</div>
+            <div class="flex items-center gap-2"><button class=${'btn w-full '+(aqlOffered?'submitted-action':'!bg-orange-700')} disabled=${aqlOffered||!m.barcodeId||packed<1||packed>100||m.status==='ORANGE'||m.status==='GREEN'} onClick=${()=>{clearCompleted(setS,who.shift,m.id,['AQL_PASS','AQL_FAIL','READY_TO_PICK']);markCompleted(setS,who.shift,m.id,'AQL_OFFER');action('AQL_OFFER','barcode offered for AQL audit',n=>{const x=n.modules.find(v=>v.id===m.id&&v.shift===who.shift&&v.section===section);if(x){x.packedQty=packed;x.status='ORANGE';x.failed=false;x.aqlPassed=false;x.pickup=false;x.aqlMinutesRemaining=5400;const linked=safeArray(n.barcodePool).find(b=>b.id===x.barcodeId);            if(linked){linked.status='AQL AUDIT';persistBarcodeState(n.barcodePool,n.barcodeShiftStarts||{});}n.hourlyEvents=[{id:`${Date.now()}-${x.id}-offer`,shift:who.shift,section:x.section,hour:Math.max(1,Math.min(8,manualHour)),moduleId:x.id,barcodeId:x.barcodeId,type:'AQL_OFFER',qty:Number(x.cartonQty)||0,at:Date.now()},...safeArray(n.hourlyEvents)];persistHourlyEvents(n.hourlyEvents);persistAqlState(n.modules)}},`Barcode ${m.barcodeId} • PO ${m.productionOrder} • Line ${m.lineItem} • Qty ${m.cartonQty}`,m.id)}}><${I.ClipboardCheck}/>Offer for AQL Audit</button>${aqlOffered&&h`<span class="submitted-pill">Offered</span>`}</div>
           </section>
           <section class="glass card p-4 space-y-3">
             <h2 class="text-2xl"><span class="text-sky-400 mr-2">4.</span>Travelers</h2>
@@ -1191,7 +1203,7 @@
           const x=n.modules.find(v=>v.id===m.id&&v.shift===who.shift&&v.section===m.section);
           if(!x)return;
           x.status=pass?'GREEN':'RED';x.failed=!pass;x.aqlPassed=pass===true;x.pickup=pass===true?false:x.pickup;x.aqlDefectReason=pass?'':defectName;
-          const pool=safeArray(n.barcodePool).map(b=>b.id===x.barcodeId?{...b,status:pass?'READY_FOR_AGV':'AVAILABLE',moduleId:pass?x.id:'',productionOrder:pass?b.productionOrder:'',lineItem:pass?b.lineItem:'',cartonQty:pass?b.cartonQty:0}:b);
+          const pool=safeArray(n.barcodePool).map(b=>b.id===x.barcodeId?{...b,status:pass?'AQL PASS':'AQL FAIL',moduleId:pass?x.id:'',productionOrder:pass?b.productionOrder:'',lineItem:pass?b.lineItem:'',cartonQty:pass?b.cartonQty:0}:b);
           n.barcodePool=pool;
           persistBarcodeState(pool,n.barcodeShiftStarts||{});
           const event={id:`${Date.now()}-${m.id}`,shift:who.shift,section:x.section||m.section,hour:Math.max(1,Math.min(8,Number(manualHour)||1)),moduleId:x.id,barcodeId:x.barcodeId,type:pass?'AQL_PASS':'AQL_FAIL',defectReason:x.aqlDefectReason||'',qty:Number(x.cartonQty)||0,at:Date.now()};
@@ -1299,7 +1311,7 @@
       const prepareStickerPreview=async(request)=>{
         const id=selectedStickerBarcode.trim();
         if(!id)return;
-        const sticker={id,status:'ASSIGNED_TO_MODULE',shift:request.shift,moduleId:request.moduleId,section:request.section,productionOrder:request.productionOrder,lineItem:request.lineItem,cartonQty:request.cartonQty,generatedAt:Date.now()};
+        const sticker={id,status:'PACKING PROGRESS',shift:request.shift,moduleId:request.moduleId,section:request.section,productionOrder:request.productionOrder,lineItem:request.lineItem,cartonQty:request.cartonQty,generatedAt:Date.now()};
         sticker.barcodeDataUrl=await generateStickerPreview(sticker,stickerSourceRef.current||barcodePreview);
         setStickerPreviewRequest(request);
         setStickerPreviewId(id);
@@ -1311,7 +1323,7 @@
         if(!request||!id||!stickerPreview)return;
         setS(p=>{
           const existing=safeArray(p.barcodePool).find(b=>b.id===id);
-          const sticker={...(existing||{}),id,status:'ASSIGNED_TO_MODULE',shift:request.shift,moduleId:request.moduleId,section:request.section,productionOrder:request.productionOrder,lineItem:request.lineItem,cartonQty:request.cartonQty,generatedAt:Date.now(),barcodeDataUrl:stickerPreview,uploadPreview:barcodePreview||''};
+          const sticker={...(existing||{}),id,status:'PACKING PROGRESS',shift:request.shift,moduleId:request.moduleId,section:request.section,productionOrder:request.productionOrder,lineItem:request.lineItem,cartonQty:request.cartonQty,generatedAt:Date.now(),barcodeDataUrl:stickerPreview,uploadPreview:barcodePreview||''};
           const pool=[...safeArray(p.barcodePool).filter(b=>b.id!==id),sticker];
           const barcodeRequests=safeArray(p.barcodeRequests).map(r=>r.id===request.id?({...r,status:'FULFILLED',barcodeId:id,fulfilledAt:Date.now()}):r);
           persistBarcodeState(pool,p.barcodeShiftStarts||{});
@@ -1469,7 +1481,7 @@
             if(!selected.includes(m.id))return;
             m.agvLifecycle='En Route to FG Store';
             const linked=safeArray(n.barcodePool).find(b=>b.id===m.barcodeId);
-            if(linked){linked.status='IN_AGV';linked.transferredAt=Date.now();n.hourlyEvents=[{id:`${Date.now()}-${m.id}`,shift:who.shift,section:m.section,hour:Math.max(1,Math.min(8,Number(manualHour)||1)),moduleId:m.id,barcodeId:m.barcodeId,type:'AGV_DISPATCH',qty:Number(m.cartonQty)||0,at:Date.now()},...safeArray(n.hourlyEvents)];persistHourlyEvents(n.hourlyEvents);}
+            if(linked){linked.status='WAY TO FG';linked.transferredAt=Date.now();n.hourlyEvents=[{id:`${Date.now()}-${m.id}`,shift:who.shift,section:m.section,hour:Math.max(1,Math.min(8,Number(manualHour)||1)),moduleId:m.id,barcodeId:m.barcodeId,type:'AGV_DISPATCH',qty:Number(m.cartonQty)||0,at:Date.now()},...safeArray(n.hourlyEvents)];persistHourlyEvents(n.hourlyEvents);}
             const cartonQty=Math.max(0,Number(m.packedQty)||0);
             m.dispatchedCartons=(Number(m.dispatchedCartons)||0)+1;
             m.dispatchedQty=(Number(m.dispatchedQty)||0)+cartonQty;
@@ -1519,7 +1531,7 @@
           </label>
           <div class="flex items-center gap-2"><button class=${'btn '+(!barcodeInput.trim()?'submitted-action':'')} disabled=${!barcodeInput.trim()} onClick=${registerBarcodes}>Register Barcodes</button><span class="text-xs text-slate-400">Submitted IDs become AVAILABLE for this shift</span></div>
           <div class="overflow-x-auto">
-            <table class="w-full text-sm border-collapse"><thead><tr class="border-b border-slate-700">${['Barcode','Status','Module','Section','PO','Line Item','Qty'].map(v=>h`<th key=${v} class="text-left p-2">${v}</th>`)}</tr></thead><tbody>${safeArray(s?.barcodePool).filter(b=>b.shift===who.shift).map(b=>h`<tr key=${b.id} class="border-b border-slate-700/60"><td class="p-2 font-bold">${b.id}</td><td class="p-2">${b.status}</td><td class="p-2">${b.moduleId||'-'}</td><td class="p-2">${b.section||'-'}</td><td class="p-2">${b.productionOrder||'-'}</td><td class="p-2">${b.lineItem||'-'}</td><td class="p-2">${b.cartonQty||0}</td></tr>`)}</tbody></table>
+            <table class="w-full text-sm border-collapse"><thead><tr class="border-b border-slate-700">${['Barcode','Status','Module','Section','PO','Line Item','Qty'].map(v=>h`<th key=${v} class="text-left p-2">${v}</th>`)}</tr></thead><tbody>            ${safeArray(s?.barcodePool).filter(b=>b.shift===who.shift).map(b=>h`<tr key=${b.id} class="border-b border-slate-700/60"><td class="p-2 font-bold">${b.id}</td><td class="p-2">${barcodeStatusBadge(b.status)}</td><td class="p-2">${b.moduleId||'-'}</td><td class="p-2">${b.section||'-'}</td><td class="p-2">${b.productionOrder||'-'}</td><td class="p-2">${b.lineItem||'-'}</td><td class="p-2">${b.cartonQty||0}</td></tr>`)}</tbody></table>
             ${safeArray(s?.barcodePool).filter(b=>b.shift===who.shift).length===0&&h`<p class="text-slate-400 py-3">No barcodes registered for this shift.</p>`}
           </div>
           <div class="border-t border-slate-700 pt-3 space-y-2">
@@ -1825,7 +1837,7 @@
             <div class="mb-3"><div class="text-xs tracking-[.22em] text-cyan-300">LIVE BARCODE TRACKING</div><h2 class="text-2xl">Carton Lifecycle</h2></div>
             <table class="w-full text-sm border-collapse">
               <thead><tr class="border-b border-slate-700">${['Barcode','Shift','Module','Section','Status','PO','Line Item','Qty'].map(v=>h`<th key=${v} class="p-2 text-left">${v}</th>`)}</tr></thead>
-              <tbody>${safeArray(s?.barcodePool).filter(b=>shiftFilter==='All Shifts'||b.shift===shiftFilter).map(b=>h`<tr key=${b.id} class="border-b border-slate-700/60"><td class="p-2 font-bold">${b.id}</td><td class="p-2">${b.shift||'-'}</td><td class="p-2">${b.moduleId||'-'}</td><td class="p-2">${b.section||'-'}</td><td class="p-2">${b.status}</td><td class="p-2">${b.productionOrder||'-'}</td><td class="p-2">${b.lineItem||'-'}</td><td class="p-2">${b.cartonQty||0}</td></tr>`)}</tbody>
+              <tbody>${safeArray(s?.barcodePool).filter(b=>shiftFilter==='All Shifts'||b.shift===shiftFilter).map(b=>h`<tr key=${b.id} class="border-b border-slate-700/60"><td class="p-2 font-bold">${b.id}</td><td class="p-2">${b.shift||'-'}</td><td class="p-2">${b.moduleId||'-'}</td><td class="p-2">${b.section||'-'}</td><td class="p-2">${barcodeStatusBadge(b.status)}</td><td class="p-2">${b.productionOrder||'-'}</td><td class="p-2">${b.lineItem||'-'}</td><td class="p-2">${b.cartonQty||0}</td></tr>`)}</tbody>
             </table>
             ${safeArray(s?.barcodePool).length===0&&h`<p class="text-slate-400 py-3">No barcode lifecycle records.</p>`}
           </section>
@@ -1962,7 +1974,7 @@
               m.shift=index%2?'Shift B':'Shift A';
               const demoBarcode=next.barcodePool.find(b=>b.id===`BC${String(index+1).padStart(3,'0')}`);
               if(demoBarcode){
-                demoBarcode.status=phase===4?'IN_AGV':phase===5?'COMPLETED':'ASSIGNED';
+                demoBarcode.status=phase===0?'PACKING PROGRESS':phase===1?'AQL AUDIT':phase===2?'AQL AUDIT':phase===3?(index%7===0?'AQL FAIL':'AQL PASS'):phase===4?'READY TO TRAVEL':'WAY TO FG';
                 demoBarcode.moduleId=id;
                 demoBarcode.section=m.section;
                 demoBarcode.shift=m.shift;
