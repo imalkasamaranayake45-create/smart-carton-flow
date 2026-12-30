@@ -173,6 +173,98 @@
     function persistHourlyEvents(events){
       try{localStorage.setItem(hourlyStorageKey,JSON.stringify(Array.isArray(events)?events:[]));}catch{}
     }
+    function generateStickerPreview(barcode, visualSource='') {
+      return new Promise(resolve=>{
+        const canvas=document.createElement('canvas');
+        canvas.width=720;
+        canvas.height=320;
+        const ctx=canvas.getContext('2d');
+        if(!ctx){resolve('');return;}
+        const finish=()=>{
+          ctx.fillStyle='#111827';
+          ctx.textAlign='center';
+          ctx.font='bold 18px monospace';
+          ctx.fillText(String(barcode.id||''),360,278);
+          resolve(canvas.toDataURL('image/png'));
+        };
+        ctx.fillStyle='#ffffff';
+        ctx.fillRect(0,0,720,320);
+        ctx.strokeStyle='#64748b';
+        ctx.lineWidth=3;
+        ctx.strokeRect(8,8,704,304);
+        ctx.fillStyle='#111827';
+        ctx.textAlign='center';
+        ctx.font='bold 28px Arial';
+        ctx.fillText(String(barcode.id||'BARCODE'),360,38);
+        ctx.font='18px Arial';
+        ctx.fillText(`PO ${barcode.productionOrder||'-'}  •  Line ${barcode.lineItem||'-'}  •  Qty ${barcode.cartonQty||0}`,360,66);
+        ctx.font='14px Arial';
+        ctx.fillText(`Shift ${barcode.shift||'-'}  •  ${new Date(barcode.generatedAt||Date.now()).toLocaleString()}`,360,88);
+        if(visualSource){
+          const image=new Image();
+          image.onload=()=>{ctx.fillStyle='#ffffff';ctx.fillRect(55,100,610,150);ctx.drawImage(image,55,100,610,150);finish();};
+          image.onerror=finish;
+          image.src=visualSource;
+        }else{
+          const code=String(barcode.id||'BC').split('').reduce((n,c)=>n+c.charCodeAt(0),0);
+          let x=70;
+          for(let i=0;i<56;i++){
+            const width=((code+i*17)%3)+1;
+            ctx.fillStyle=i%2===0?'#111827':'#ffffff';
+            ctx.fillRect(x,112,width*3,116);
+            x+=width*3+3;
+          }
+          finish();
+        }
+      });
+    }
+    function renderStickerCanvas(barcode, visualSource='') {
+      const canvas=document.createElement('canvas');
+      canvas.width=720;
+      canvas.height=320;
+      const ctx=canvas.getContext('2d');
+      if(!ctx)return '';
+      ctx.fillStyle='#ffffff';
+      ctx.fillRect(0,0,720,320);
+      ctx.strokeStyle='#64748b';
+      ctx.lineWidth=3;
+      ctx.strokeRect(8,8,704,304);
+      ctx.fillStyle='#111827';
+      ctx.textAlign='center';
+      ctx.font='bold 28px Arial';
+      ctx.fillText(String(barcode.id||'BARCODE'),360,38);
+      ctx.font='18px Arial';
+      ctx.fillText(`PO ${barcode.productionOrder||'-'}  •  Line ${barcode.lineItem||'-'}  •  Qty ${barcode.cartonQty||0}`,360,66);
+      ctx.font='14px Arial';
+      ctx.fillText(`Shift ${barcode.shift||'-'}  •  ${new Date(barcode.generatedAt||Date.now()).toLocaleString()}`,360,88);
+      if(visualSource){
+        const image=new Image();
+        image.onload=()=>{
+          ctx.fillStyle='#ffffff';
+          ctx.fillRect(55,100,610,150);
+          ctx.drawImage(image,55,100,610,150);
+          ctx.fillStyle='#111827';
+          ctx.font='bold 18px monospace';
+          ctx.textAlign='center';
+          ctx.fillText(String(barcode.id||''),360,278);
+        };
+        image.src=visualSource;
+      }else{
+        const code=String(barcode.id||'BC').split('').reduce((n,c)=>n+c.charCodeAt(0),0);
+        let x=70;
+        for(let i=0;i<56;i++){
+          const width=((code+i*17)%3)+1;
+          ctx.fillStyle=i%2===0?'#111827':'#ffffff';
+          ctx.fillRect(x,112,width*3,116);
+          x+=width*3+3;
+        }
+        ctx.fillStyle='#111827';
+        ctx.font='bold 18px monospace';
+        ctx.textAlign='center';
+        ctx.fillText(String(barcode.id||''),360,278);
+      }
+      return canvas.toDataURL('image/png');
+    }
     function loadDailyTargets() {
       try{
         const saved=JSON.parse(localStorage.getItem(dailyTargetStorageKey)||'{}');
@@ -1094,6 +1186,11 @@
       const cameraStream=useRef(null);
       const detectorTimer=useRef(null);
       const [selectedStickerBarcode,setSelectedStickerBarcode]=useState('');
+      const [stickerPreview,setStickerPreview]=useState('');
+      const [stickerPreviewRequest,setStickerPreviewRequest]=useState(null);
+      const [stickerPreviewId,setStickerPreviewId]=useState('');
+      const stickerCanvasRef=useRef(null);
+      const stickerSourceRef=useRef('');
       const [packingFile,setPackingFile]=useState({});
       const [unableReason,setUnableReason]=useState('');
       const liveFlow=s?.agvFlowState?.[who.shift]||{status:'ACTIVE_FLOW',arrivedCount:0,reason:'',updatedAt:null};
@@ -1122,29 +1219,30 @@
         reader.onload=()=>setPackingFile(v=>({...v,[requestId]:{dataUrl:String(reader.result||''),name:file.name}}));
         reader.readAsDataURL(file);
       };
-      const fulfillBarcodeRequest=request=>{
+      const prepareStickerPreview=async(request)=>{
         const id=selectedStickerBarcode.trim();
         if(!id)return;
+        const sticker={id,status:'ASSIGNED_TO_MODULE',shift:request.shift,moduleId:request.moduleId,section:request.section,productionOrder:request.productionOrder,lineItem:request.lineItem,cartonQty:request.cartonQty,generatedAt:Date.now()};
+        sticker.barcodeDataUrl=await generateStickerPreview(sticker,stickerSourceRef.current||barcodePreview);
+        setStickerPreviewRequest(request);
+        setStickerPreviewId(id);
+        setStickerPreview(sticker.barcodeDataUrl);
+      };
+      const sendStickerToModule=()=>{
+        const request=stickerPreviewRequest;
+        const id=stickerPreviewId.trim();
+        if(!request||!id||!stickerPreview)return;
         setS(p=>{
           const existing=safeArray(p.barcodePool).find(b=>b.id===id);
-          const sticker=existing||{id,status:'AVAILABLE',shift:who.shift,registeredAt:Date.now()};
-          sticker.status='ASSIGNED_TO_MODULE';
-          sticker.moduleId=request.moduleId;
-          sticker.section=request.section;
-          sticker.shift=request.shift;
-          sticker.productionOrder=request.productionOrder;
-          sticker.lineItem=request.lineItem;
-          sticker.cartonQty=request.cartonQty;
-          sticker.generatedAt=Date.now();
-          sticker.barcodeDataUrl=barcodeStickerDataUrl(sticker);
-          sticker.uploadPreview=barcodePreview||'';
+          const sticker={...(existing||{}),id,status:'ASSIGNED_TO_MODULE',shift:request.shift,moduleId:request.moduleId,section:request.section,productionOrder:request.productionOrder,lineItem:request.lineItem,cartonQty:request.cartonQty,generatedAt:Date.now(),barcodeDataUrl:stickerPreview,uploadPreview:barcodePreview||''};
           const pool=[...safeArray(p.barcodePool).filter(b=>b.id!==id),sticker];
           const barcodeRequests=safeArray(p.barcodeRequests).map(r=>r.id===request.id?({...r,status:'FULFILLED',barcodeId:id,fulfilledAt:Date.now()}):r);
           persistBarcodeState(pool,p.barcodeShiftStarts||{});
           const modules=safeArray(p.modules).map(m=>m.id===request.moduleId?({...m,barcodeId:id,productionOrder:request.productionOrder,lineItem:request.lineItem,cartonQty:request.cartonQty,packedQty:Math.min(100,request.cartonQty),status:'BLUE'}):m);
           return {...p,barcodePool:pool,barcodeRequests,modules};
         });
-        action('BARCODE_ASSIGNED',`${id} fulfilled for ${request.moduleId}`,n=>{},`PO ${request.productionOrder} • Line ${request.lineItem} • Qty ${request.cartonQty}`,request.moduleId);
+        markCompleted(setS,who.shift,request.moduleId,`BARCODE_SEND:${request.id}`);
+        action('BARCODE_ASSIGNED',`${id} sent to ${request.moduleId}`,n=>{},`PO ${request.productionOrder} • Line ${request.lineItem} • Qty ${request.cartonQty} • Sticker generated`,request.moduleId);
       };
       const sendPackingList=request=>{
         const file=packingFile[request.id];
@@ -1177,7 +1275,9 @@
         if(!file)return;
         const reader=new FileReader();
         reader.onload=()=>{
-          setBarcodePreview(String(reader.result||''));
+          const source=String(reader.result||'');
+          stickerSourceRef.current=source;
+          setBarcodePreview(source);
           setBarcodeFileName(file.name);
         };
         reader.readAsDataURL(file);
@@ -1225,6 +1325,23 @@
         }catch{
           notify(setToasts,{id:`camera-${Date.now()}`,message:'Camera permission unavailable; use manual entry or upload.',critical:true});
         }
+      };
+      const captureSticker=()=>{
+        if(!videoRef.current||videoRef.current.readyState<2)return;
+        const canvas=stickerCanvasRef.current||document.createElement('canvas');
+        canvas.width=videoRef.current.videoWidth||1280;
+        canvas.height=videoRef.current.videoHeight||720;
+        const ctx=canvas.getContext('2d');
+        if(!ctx)return;
+        ctx.drawImage(videoRef.current,0,0,canvas.width,canvas.height);
+        stickerSourceRef.current=canvas.toDataURL('image/png');
+        setBarcodePreview(stickerSourceRef.current);
+        setBarcodeFileName('camera-capture.png');
+        cameraStream.current?.getTracks().forEach(t=>t.stop());
+        cameraStream.current=null;
+        clearInterval(detectorTimer.current);
+        detectorTimer.current=null;
+        setCameraOn(false);
       };
       useEffect(()=>()=>{cameraStream.current?.getTracks().forEach(t=>t.stop());clearInterval(detectorTimer.current);},[]);
       const logArrival=()=>{
@@ -1284,11 +1401,15 @@
       return h`<div class="space-y-4">
         <section class="glass card p-4 space-y-3" aria-label="Traveler barcode pool">
           <div class="flex items-end gap-3"><div class="mr-auto"><div class="text-xs tracking-[.22em] text-cyan-300">TRAVELER BARCODE POOL</div><h2 class="text-2xl">${who.shift} • Available Cartons</h2></div><span class="submitted-pill">${safeArray(s?.barcodePool).filter(b=>b.shift===who.shift&&b.status==='AVAILABLE').length} AVAILABLE</span></div>
+          <canvas ref=${stickerCanvasRef} width="720" height="320" class="hidden"></canvas>
           <div class="grid md:grid-cols-2 gap-3">
             <div class="rounded-lg border border-slate-700 p-3">
               <div class="text-sm font-bold mb-2">Camera / Scan</div>
               <video ref=${videoRef} class="w-full max-h-48 rounded bg-slate-950" playsinline muted></video>
-              <button class=${'btn mt-2 '+(cameraOn?'submitted-action':'')} onClick=${toggleCamera}>${cameraOn?'Stop Camera':'Scan via Camera'}</button>
+              <div class="flex gap-2 mt-2">
+                <button class=${'btn '+(cameraOn?'submitted-action':'')} onClick=${toggleCamera}>${cameraOn?'Stop Camera':'Scan via Camera'}</button>
+                <button class="btn" disabled=${!cameraOn} onClick=${captureSticker}>Capture Sticker</button>
+              </div>
             </div>
             <label class="text-xs text-slate-400 rounded-lg border border-slate-700 p-3">UPLOAD BARCODE IMAGE / PDF
               <input class="control mt-2" type="file" accept="image/*,.pdf" onChange=${readStickerFile}/>
@@ -1306,9 +1427,19 @@
           <div class="border-t border-slate-700 pt-3 space-y-2">
             <div class="text-sm font-bold">Pending Barcode Requests</div>
             <label class="text-xs text-slate-400">SELECT / ENTER BARCODE ID<input class="control" value=${selectedStickerBarcode} onInput=${e=>setSelectedStickerBarcode(e.target.value)} placeholder="BC001" /></label>
-            ${safeArray(s?.barcodeRequests).filter(r=>r.shift===who.shift&&r.status==='PENDING').map(r=>h`<div key=${r.id} class="flex flex-wrap items-center gap-2 rounded-lg border border-slate-700 p-3"><div class="mr-auto"><b>${r.moduleId}</b> • ${r.section||'Section'} • PO ${r.productionOrder} • Line ${r.lineItem} • Qty ${r.cartonQty}</div><button class=${'btn '+(!selectedStickerBarcode.trim()?'submitted-action':'')} disabled=${!selectedStickerBarcode.trim()} onClick=${()=>fulfillBarcodeRequest(r)}>Fulfill & Share Sticker</button></div>`)}
+            ${safeArray(s?.barcodeRequests).filter(r=>r.shift===who.shift&&r.status==='PENDING').map(r=>h`<div key=${r.id} class="flex flex-wrap items-center gap-2 rounded-lg border border-slate-700 p-3"><div class="mr-auto"><b>${r.moduleId}</b> • ${r.section||'Section'} • PO ${r.productionOrder} • Line ${r.lineItem} • Qty ${r.cartonQty}</div><button class=${'btn '+(!selectedStickerBarcode.trim()?'submitted-action':'')} disabled=${!selectedStickerBarcode.trim()} onClick=${()=>prepareStickerPreview(r)}>Generate Preview</button></div>`)}
             ${safeArray(s?.barcodeRequests).filter(r=>r.shift===who.shift&&r.status==='PENDING').length===0&&h`<p class="text-slate-400">No pending barcode requests.</p>`}
           </div>
+          ${stickerPreviewRequest&&h`<div class="rounded-xl border border-cyan-500/30 p-4 space-y-3">
+            <div class="text-xs tracking-[.22em] text-cyan-300">STICKER PREVIEW</div>
+            <div class="text-sm"><b>${stickerPreviewRequest.moduleId}</b> • PO ${stickerPreviewRequest.productionOrder} • Line ${stickerPreviewRequest.lineItem} • Qty ${stickerPreviewRequest.cartonQty}</div>
+            <img class="w-full max-w-xl rounded border border-slate-700 bg-white" alt="Generated barcode sticker preview" src=${stickerPreview}/>
+            <div class="flex flex-wrap gap-2">
+              <button class="btn" onClick=${()=>{setStickerPreview('');setStickerPreviewRequest(null);setStickerPreviewId('');stickerSourceRef.current='';setCameraOn(false);}}>Retake / Re-upload</button>
+              <button class=${'btn '+(isCompleted(s,who.shift,stickerPreviewRequest.moduleId,`BARCODE_SEND:${stickerPreviewRequest.id}`)?'submitted-action':'!bg-green-700')} disabled=${isCompleted(s,who.shift,stickerPreviewRequest.moduleId,`BARCODE_SEND:${stickerPreviewRequest.id}`)} onClick=${sendStickerToModule}>Send to Module</button>
+              ${isCompleted(s,who.shift,stickerPreviewRequest.moduleId,`BARCODE_SEND:${stickerPreviewRequest.id}`)&&h`<span class="submitted-pill">Sent</span>`}
+            </div>
+          </div>`}
         </section>
         <section class="glass card p-4 space-y-3" aria-label="Packing list requests">
           <div class="text-xs tracking-[.22em] text-cyan-300">PACKING LIST REQUESTS</div>
