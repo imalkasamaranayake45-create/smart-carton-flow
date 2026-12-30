@@ -173,6 +173,36 @@
     function persistHourlyEvents(events){
       try{localStorage.setItem(hourlyStorageKey,JSON.stringify(Array.isArray(events)?events:[]));}catch{}
     }
+    const SHIFT_HOUR_WINDOWS={
+      'Shift A':[
+        ['06:00','07:00'],['07:00','08:00'],['08:00','09:00'],['09:00','10:00'],
+        ['10:00','11:00'],['11:00','12:00'],['12:00','13:00'],['13:00','14:00']
+      ],
+      'Shift B':[
+        ['14:00','15:00'],['15:00','16:00'],['16:00','17:00'],['17:00','18:00'],
+        ['18:00','19:00'],['19:00','20:00'],['20:00','21:00'],['21:00','22:00']
+      ]
+    };
+    function offeredHourBucket(at,shift){
+      const date=new Date(at);
+      if(!at||Number.isNaN(date.getTime()))return null;
+      const minutes=date.getHours()*60+date.getMinutes();
+      const windows=SHIFT_HOUR_WINDOWS[shift]||[];
+      return windows.findIndex(([start,end])=>{
+        const [sh,sm]=start.split(':').map(Number);
+        const [eh,em]=end.split(':').map(Number);
+        return minutes>=sh*60+sm&&minutes<eh*60+em;
+      })+1||null;
+    }
+    function rushHeatmap(events,shift){
+      const buckets=Array.from({length:8},()=>Array.from({length:4},()=>0));
+      safeArray(events).filter(e=>e.shift===shift&&e.type==='BARCODE_OFFER_TO_TRAVELER').forEach(e=>{
+        const hour=offeredHourBucket(e.offeredToTravelerAt||e.at,shift);
+        const section=Number(String(e.section||'').replace(/\D/g,''));
+        if(hour&&section>=1&&section<=4)buckets[hour-1][section-1]+=Math.max(0,Number(e.qty)||0);
+      });
+      return buckets;
+    }
     function generateStickerPreview(barcode, visualSource='') {
       return new Promise(resolve=>{
         const canvas=document.createElement('canvas');
@@ -911,7 +941,7 @@
           'Need Polybags':()=>action('NEED_POLYBAGS','requested polybags',n=>{const x=n.modules.find(v=>v.id===m.id);x.polybagStatus='Requested';x.polybagState='requested';n.requests.push({id:Date.now(),moduleId:m.id,section:x.section,item:'Polybags',department:'RM_STORE',text:'Need Polybags',status:'Pending',deliveryState:'requested',shift:who.shift})},'Status: requested'),
           'Need Material':()=>action('NEED_MATERIAL','requested material',n=>{const x=n.modules.find(v=>v.id===m.id);x.materialStatus='Awaiting Traveler Delivery';x.materialState='requested';n.requests.push({id:Date.now(),moduleId:m.id,section:x.section,item:'Material',department:'RM_STORE',text:'Need Material',status:'Pending',deliveryState:'requested',shift:who.shift})},'Status: requested'),
           'Need Cut':()=>action('NEED_CUT','requested cut delivery',n=>{const x=n.modules.find(v=>v.id===m.id);x.cutNeedStatus='Awaiting Traveler Delivery';x.cutState='requested';n.requests.push({id:Date.now(),moduleId:m.id,section:x.section,item:'Cut',department:'CUTTING',text:'Need Cut',status:'Pending',deliveryState:'requested',shift:who.shift})},'Status: requested'),
-          'Offer to Traveler (AGV)':()=>{const live=n=>n.modules.find(v=>v.id===m.id&&v.shift===who.shift&&v.section===section); if(canReadyPickup)action('BARCODE_OFFER_TO_TRAVELER','barcode carton offered to traveler',n=>{const x=live(n);if(x){x.pickup=true;x.status='GREEN';const linked=safeArray(n.barcodePool).find(b=>b.id===x.barcodeId);if(linked){linked.status='READY_FOR_AGV';persistBarcodeState(n.barcodePool,n.barcodeShiftStarts||{});}n.hourlyEvents=[{id:`${Date.now()}-${x.id}`,shift:who.shift,section:x.section,hour:Math.max(1,Math.min(8,manualHour)),moduleId:x.id,barcodeId:x.barcodeId,type:'BARCODE_OFFER_TO_TRAVELER',qty:Number(x.cartonQty)||0,at:Date.now()},...safeArray(n.hourlyEvents)];persistHourlyEvents(n.hourlyEvents);}},`Barcode ${m.barcodeId} • PO ${m.productionOrder} • Line ${m.lineItem} • Qty ${m.cartonQty}`,m.id,true)}
+          'Offer to Traveler (AGV)':()=>{const live=n=>n.modules.find(v=>v.id===m.id&&v.shift===who.shift&&v.section===section); if(canReadyPickup)action('BARCODE_OFFER_TO_TRAVELER','barcode carton offered to traveler',n=>{const x=live(n);if(x){const offeredAt=Date.now();x.pickup=true;x.offeredToTravelerAt=offeredAt;x.status='GREEN';const linked=safeArray(n.barcodePool).find(b=>b.id===x.barcodeId);if(linked){linked.status='READY_FOR_AGV';persistBarcodeState(n.barcodePool,n.barcodeShiftStarts||{});}const hour=offeredHourBucket(offeredAt,who.shift);n.hourlyEvents=[{id:`${Date.now()}-${x.id}`,shift:who.shift,section:x.section,hour,offeredToTravelerAt:offeredAt,moduleId:x.id,barcodeId:x.barcodeId,type:'BARCODE_OFFER_TO_TRAVELER',qty:Number(x.cartonQty)||0,at:offeredAt},...safeArray(n.hourlyEvents)];persistHourlyEvents(n.hourlyEvents);}},`Barcode ${m.barcodeId} • PO ${m.productionOrder} • Line ${m.lineItem} • Qty ${m.cartonQty}`,m.id,true)}
         };
         mutations[option]?.();
       };
@@ -1173,6 +1203,8 @@
     function Traveler({s,setS,who,setToasts}) {
       const [selected,setSelected]=useState([]);
       const [batchStatus,setBatchStatus]=useState(null);
+      const [sectionFilter,setSectionFilter]=useState('');
+      const [peakPanelOpen,setPeakPanelOpen]=useState(false);
       const [arrivalModule,setArrivalModule]=useState(safeArray(s?.modules).find(m=>m.shift===who.shift)?.id||'');
       const [holdReason,setHoldReason]=useState('AGV Busy / High Queue');
       const [customReason,setCustomReason]=useState('');
@@ -1368,6 +1400,13 @@
       };
       const ready=safeArray(s?.requests).filter(r=>r.status==='Ready for Traveler'&&r.shift===who.shift);
       const green=safeArray(s?.modules).filter(m=>m.status==='GREEN'&&m.shift===who.shift);
+      const travelerOfferEvents=safeArray(s?.hourlyEvents).filter(e=>e.type==='BARCODE_OFFER_TO_TRAVELER'&&e.shift===who.shift);
+      const travelerHeatmap=rushHeatmap(travelerOfferEvents,who.shift);
+      const travelerPriorities=travelerHeatmap.map(row=>row.reduce((a,b)=>Math.max(a,b),0));
+      const travelerPeakHour=Math.max(...travelerPriorities)>0?travelerPriorities.indexOf(Math.max(...travelerPriorities))+1:null;
+      const currentBucket=offeredHourBucket(Date.now(),who.shift);
+      const currentPeakSection=currentBucket?(()=>{const row=travelerHeatmap[currentBucket-1]||[];const max=Math.max(...row,0);return max>0?row.indexOf(max)+1:null;})():null;
+      const filteredPickupRequests=ready.filter(r=>!sectionFilter||r.section===sectionFilter);
       const deliver=r=>action('DELIVERED_TO_MODULE',`${r.moduleId} ${r.text} delivered to module`,n=>{
         const request=n.requests.find(v=>v.id===r.id);request.status='Delivered';request.deliveryState='deliveredToModule';
         const m=n.modules.find(v=>v.id===r.moduleId);
@@ -1399,6 +1438,19 @@
         setBatchStatus(selected.join(' • ')+'  •  En Route to FG Store');
       };
       return h`<div class="space-y-4">
+        <section class="glass card overflow-hidden" aria-label="Peak hours and section priority">
+          <button type="button" class="w-full p-4 text-left flex items-center gap-3 hover:bg-slate-800/40" aria-expanded=${peakPanelOpen} onClick=${()=>setPeakPanelOpen(v=>!v)}>
+            <span class="mr-auto"><span class="block text-xs tracking-[.22em] text-cyan-300">PEAK HOURS & SECTION PRIORITY</span><b class="block text-xl">${currentPeakSection?`Peak Alert: Section ${currentPeakSection} leads H${currentBucket}`:'No offered cartons yet'}</b></span>
+            <span class="text-xl">${peakPanelOpen?'▾':'▸'}</span>
+          </button>
+          ${currentPeakSection&&h`<div class="px-4 pb-3 text-sm text-amber-300">Peak Alert: Section ${currentPeakSection} has the highest offered cartons in H${currentBucket} (${(SHIFT_HOUR_WINDOWS[who.shift][currentBucket-1]||[]).join('–')}) — Prioritize AGV Pickup here.</div>`}
+          ${peakPanelOpen&&h`<div class="p-4 pt-0 overflow-x-auto">
+            <div class="flex flex-wrap gap-2 mb-3"><button class=${'chip '+(!sectionFilter?'active':'')} onClick=${()=>setSectionFilter('')}>All Sections</button>${[1,2,3,4].map(n=>h`<button key=${n} class=${'chip '+(sectionFilter===`Section ${n}`?'active':'')} onClick=${()=>setSectionFilter(v=>v===`Section ${n}`?'':`Section ${n}`)}>Section ${n}</button>`)}</div>
+            <table class="w-full text-sm border-collapse"><thead><tr class="border-b border-slate-700"><th class="p-2 text-left">Hour</th>${[1,2,3,4].map(n=>h`<th key=${n} class="p-2 text-left">Section ${n}</th>`)}</tr></thead><tbody>${travelerHeatmap.map((row,i)=>h`<tr key=${i+1} class="border-b border-slate-700/60"><td class="p-2 font-bold">H${i+1} · ${(SHIFT_HOUR_WINDOWS[who.shift][i]||[]).join('–')}</td>${row.map((qty,j)=>h`<td key=${j} class="p-2"><span class=${qty>=Math.max(...travelerPriorities,1)&&qty>0?'rounded px-2 py-1 bg-red-700 text-white':qty>0?'rounded px-2 py-1 bg-cyan-900 text-cyan-100':'text-slate-500'}>${qty}</span></td>`)}</tr>`)}</tbody></table>
+            ${travelerOfferEvents.length===0&&h`<p class="text-slate-400 py-3">No carton offers recorded.</p>`}
+            ${travelerPeakHour&&h`<div class="mt-3 text-sm text-cyan-300">Overall peak hour: H${travelerPeakHour} · ${(SHIFT_HOUR_WINDOWS[who.shift][travelerPeakHour-1]||[]).join('–')}</div>`}
+          </div>`}
+        </section>
         <section class="glass card p-4 space-y-3" aria-label="Traveler barcode pool">
           <div class="flex items-end gap-3"><div class="mr-auto"><div class="text-xs tracking-[.22em] text-cyan-300">TRAVELER BARCODE POOL</div><h2 class="text-2xl">${who.shift} • Available Cartons</h2></div><span class="submitted-pill">${safeArray(s?.barcodePool).filter(b=>b.shift===who.shift&&b.status==='AVAILABLE').length} AVAILABLE</span></div>
           <canvas ref=${stickerCanvasRef} width="720" height="320" class="hidden"></canvas>
@@ -1493,8 +1545,8 @@
         </section>
         <div class="grid md:grid-cols-2 gap-4">
           <section class="glass card p-4"><div class="text-xs tracking-[.25em] text-sky-400">FEEDING QUEUE</div><h2 class="text-2xl">Delivered to Module</h2>
-            ${ready.length===0&&h`<p class="text-slate-400 mt-4">No ready traveler pickups.</p>`}
-            ${ready.map(r=>h`<div key=${r.id} class="mt-3 flex items-center gap-3 border-t border-slate-700/60 pt-3"><div class="mr-auto"><b>${r.moduleId}</b> ${r.text}<div class="text-xs text-slate-400">${r.shift}</div></div><div class="flex items-center gap-2"><button class=${'btn '+(r.status==='Delivered'?'submitted-action':'')} disabled=${r.status==='Delivered'} onClick=${()=>deliver(r)}>Delivered to Module</button>${r.status==='Delivered'&&h`<span class="submitted-pill">Delivered</span>`}</div></div>`)}
+            ${filteredPickupRequests.length===0&&h`<p class="text-slate-400 mt-4">${sectionFilter?`No ready pickup requests for ${sectionFilter}.`:'No ready traveler pickups.'}</p>`}
+            ${filteredPickupRequests.map(r=>h`<div key=${r.id} class="mt-3 flex items-center gap-3 border-t border-slate-700/60 pt-3"><div class="mr-auto"><b>${r.moduleId}</b> ${r.text}<div class="text-xs text-slate-400">${r.shift} • ${r.section||'Section'}</div></div><div class="flex items-center gap-2"><button class=${'btn '+(r.status==='Delivered'?'submitted-action':'')} disabled=${r.status==='Delivered'} onClick=${()=>deliver(r)}>Delivered to Module</button>${r.status==='Delivered'&&h`<span class="submitted-pill">Delivered</span>`}</div></div>`)}
           </section>
           <section class="glass card p-4"><div class="text-xs tracking-[.25em] text-sky-400">AGV DISPATCH</div><h2 class="text-2xl">Multi-Module Batch</h2>
             ${green.map(m=>h`<label key=${m.id} class="flex items-start gap-3 py-2"><input type="checkbox" class="w-5 h-5 mt-1" checked=${selected.includes(m.id)} onChange=${()=>setSelected(selected.includes(m.id)?selected.filter(v=>v!==m.id):[...selected,m.id])}/><span class="min-w-0"><b>${m.id}</b> ${m.brand} • ${m.styleCode}<span class="block text-xs text-cyan-300">${m.barcodeId||'No barcode'} • PO ${m.productionOrder||'-'} • Qty ${m.cartonQty||0}</span>${safeArray(s?.barcodePool).find(b=>b.id===m.barcodeId)?.barcodeDataUrl&&h`<img class="mt-2 w-48 rounded border border-slate-700 bg-white" alt=${`Barcode ${m.barcodeId} sticker`} src=${safeArray(s?.barcodePool).find(b=>b.id===m.barcodeId).barcodeDataUrl}/>`}</span></label>`)}
@@ -1614,7 +1666,8 @@
       const lineBalanceQty=moduleMetrics.reduce((sum,v)=>sum+v.pendingQty,0);
       const lineBalanceCartons=moduleMetrics.reduce((sum,v)=>sum+(v.pendingQty>0?1:0),0);
       const hourlyEvents=safeArray(s?.hourlyEvents).filter(e=>shiftFilter==='All Shifts'||e.shift===shiftFilter);
-      const peakGrid=Array.from({length:8},(_,i)=>Array.from({length:4},(_,j)=>hourlyEvents.filter(e=>Number(e.hour)===i+1&&e.section===`Section ${j+1}`).reduce((sum,e)=>sum+(Number(e.qty)||0),0)));
+      const offerEvents=hourlyEvents.filter(e=>e.type==='BARCODE_OFFER_TO_TRAVELER');
+      const peakGrid=Array.from({length:8},(_,i)=>Array.from({length:4},(_,j)=>offerEvents.filter(e=>offeredHourBucket(e.offeredToTravelerAt||e.at,e.shift)==i+1&&e.section===`Section ${j+1}`).reduce((sum,e)=>sum+(Number(e.qty)||0),0)));
       const sectionPriority=Array.from({length:8},(_,i)=>{
         const values=peakGrid[i];
         const max=Math.max(...values);
@@ -1718,9 +1771,9 @@
             <div class="mb-3"><div class="text-xs tracking-[.22em] text-cyan-300">PEAK-TIME & SECTION RUSH</div><h2 class="text-2xl">Hour 1-8 × Section 1-4 Carton Heatmap</h2></div>
             <table class="w-full text-sm border-collapse">
               <thead><tr class="border-b border-slate-700"><th class="p-2 text-left">Hour</th>${Array.from({length:4},(_,i)=>h`<th key=${i+1} class="p-2 text-left">Section ${i+1}</th>`)}<th class="p-2 text-left">Traveler Priority</th></tr></thead>
-              <tbody>${peakGrid.map((row,i)=>h`<tr key=${i+1} class="border-b border-slate-700/60"><td class="p-2 font-bold">Hour ${i+1}</td>${row.map((qty,j)=>h`<td key=${j} class="p-2"><span class=${qty>0?'rounded px-2 py-1 bg-cyan-900 text-cyan-100':'text-slate-500'}>${qty} pcs</span></td>`)}<td class="p-2 text-amber-300 font-bold">${sectionPriority[i]}</td></tr>`)}</tbody>
+              <tbody>${peakGrid.map((row,i)=>h`<tr key=${i+1} class="border-b border-slate-700/60"><td class="p-2 font-bold">H${i+1} · ${(shiftFilter==='Shift B'?SHIFT_HOUR_WINDOWS['Shift B'][i]:shiftFilter==='Shift A'?SHIFT_HOUR_WINDOWS['Shift A'][i]:SHIFT_HOUR_WINDOWS['Shift A'][i]).join('–')}</td>${row.map((qty,j)=>h`<td key=${j} class="p-2"><span class=${qty>0?'rounded px-2 py-1 bg-cyan-900 text-cyan-100':'text-slate-500'}>${qty} pcs</span></td>`)}<td class="p-2 text-amber-300 font-bold">${sectionPriority[i]}</td></tr>`)}</tbody>
             </table>
-            ${hourlyEvents.length===0&&h`<p class="text-slate-400 py-3">No barcode offer/transfer events recorded.</p>`}
+            ${offerEvents.length===0&&h`<p class="text-slate-400 py-3">No cartons offered to Traveler yet.</p>`}
           </section>
           <section class="glass card p-4 overflow-x-auto">
             <div class="mb-3"><div class="text-xs tracking-[.22em] text-cyan-300">LIVE BARCODE TRACKING</div><h2 class="text-2xl">Carton Lifecycle</h2></div>
@@ -1882,6 +1935,7 @@
                 }
               }else if(phase===4){
                 m.status='GREEN';m.aqlPassed=true;m.agvLifecycle='En Route to FG Store';
+                m.offeredToTravelerAt=Date.now();
                 m.dispatchedCartons=(Number(m.dispatchedCartons)||0)+1;
                 m.dispatchedQty=(Number(m.dispatchedQty)||0)+(Number(m.packedQty)||0);
                 next.agvBatches.push({id:Date.now()+index,modules:[id],sections:[m.section],status:'En Route to FG Store',shift:m.shift});
@@ -1893,7 +1947,8 @@
               const kind=phase===0?'CUT_REQUESTED':phase===1?'AGV_EN_ROUTE':phase===2?'AQL_OFFER':phase===3?(m.status==='GREEN'?'AQL_PASS':'AQL_FAIL'):phase===4?'AGV_DISPATCH':'AGV_EN_ROUTE';
               const transitionKey=`${demoStep.current}:${id}:${kind}:${m.status}`;
               if(phase===2||phase===4||phase===5){
-                const event={id:`demo-hour-${demoStep.current}-${id}`,shift:m.shift,section:m.section,hour:(index%8)+1,moduleId:id,barcodeId:m.barcodeId,type:kind,qty:100,at:Date.now()};
+                const at=phase===4?(m.offeredToTravelerAt||Date.now()):Date.now();
+                const event={id:`demo-hour-${demoStep.current}-${id}`,shift:m.shift,section:m.section,hour:offeredHourBucket(at,m.shift)||(index%8)+1,offeredToTravelerAt:phase===4?at:undefined,moduleId:id,barcodeId:m.barcodeId,type:phase===4?'BARCODE_OFFER_TO_TRAVELER':kind,qty:100,at};
                 next.hourlyEvents=[event,...safeArray(next.hourlyEvents).filter(e=>e.id!==event.id)].slice(0,400);
                 persistHourlyEvents(next.hourlyEvents);
               }
