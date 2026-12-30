@@ -125,6 +125,50 @@
     const barcodeStorageKey='smartCartonBarcodes';
     const hourlyStorageKey='smartCartonHourlyEvents';
     const packingStorageKey='smartCartonPackingLists';
+    const cartonOfferStorageKey='smartCartonCartonOfferEvents';
+    function loadCartonOfferEvents(){
+      try{
+        const saved=JSON.parse(localStorage.getItem(cartonOfferStorageKey)||'[]');
+        return Array.isArray(saved)?dedupeCartonOfferEvents(saved):[];
+      }catch{return [];}
+    }
+    function persistCartonOfferEvents(events){
+      try{localStorage.setItem(cartonOfferStorageKey,JSON.stringify(dedupeCartonOfferEvents(events)));}catch{}
+    }
+    function dedupeCartonOfferEvents(events){
+      const seen=new Set();
+      return safeArray(events).filter(e=>{
+        const key=e?.id||e?.barcodeId;
+        if(!key||seen.has(key))return false;
+        seen.add(key);
+        return true;
+      });
+    }
+    function computeHourlySectionAnalytics(events,activeShift){
+      const matrix=Array.from({length:8},()=>Array.from({length:4},()=>0));
+      const shiftEvents=safeArray(events).filter(e=>e.shift===activeShift);
+      const seen=new Set();
+      shiftEvents.forEach(e=>{
+        const key=e.id||e.barcodeId;
+        if(!key||seen.has(key))return;
+        seen.add(key);
+        const hour=offeredHourBucket(e.offeredAt,e.shift);
+        const section=Number(String(e.section||'').replace(/\D/g,''));
+        if(!hour||section<1||section>4)return;
+        matrix[hour-1][section-1]+=1;
+      });
+      const totals=matrix.flat();
+      const peakCount=Math.max(...totals,0);
+      let peakHour=null;
+      let peakSection=null;
+      if(peakCount>0){
+        let peakIndex=0;
+        for(let i=1;i<totals.length;i++)if(totals[i]>totals[peakIndex])peakIndex=i;
+        peakHour=Math.floor(peakIndex/4)+1;
+        peakSection=(peakIndex%4)+1;
+      }
+      return {matrix,total:seen.size,peakCount,peakHour,peakSection};
+    }
     function loadPackingLists() {
       try{
         const saved=JSON.parse(localStorage.getItem(packingStorageKey)||'[]');
@@ -400,6 +444,7 @@
         barcodeRequests:[],
         hourlyEvents:loadHourlyEvents(),
         packingLists:loadPackingLists(),
+        cartonOfferEvents:loadCartonOfferEvents(),
         completedActions:[],
         agvFlowState:loadAgvFlowState(),
         defects:{},
@@ -773,7 +818,7 @@
         <button type="button" class=${'btn '+(autoDemo?'!bg-cyan-700 !border-cyan-300':'')} aria-pressed=${autoDemo} onClick=${()=>setAutoDemo(v=>!v)}>
           ${autoDemo?'Auto Demo: ON':'Auto Demo: OFF'}
         </button>
-        <button class="btn" onClick=${()=>{setAutoDemo(false);try{localStorage.removeItem('smartCartonAqlState');localStorage.removeItem(agvStorageKey);localStorage.removeItem(completedStorageKey);localStorage.removeItem(dailyTargetStorageKey);localStorage.removeItem(barcodeStorageKey);localStorage.removeItem(hourlyStorageKey);localStorage.removeItem(packingStorageKey);localStorage.removeItem('smartCartonReadState')}catch{}setS(initialState());setToasts([]);setShiftFilter('All Shifts');setWho(null)}}><${I.RotateCcw}/>Reset Demo</button>
+        <button class="btn" onClick=${()=>{setAutoDemo(false);try{localStorage.removeItem('smartCartonAqlState');localStorage.removeItem(agvStorageKey);localStorage.removeItem(completedStorageKey);localStorage.removeItem(dailyTargetStorageKey);localStorage.removeItem(barcodeStorageKey);localStorage.removeItem(hourlyStorageKey);localStorage.removeItem(packingStorageKey);localStorage.removeItem(cartonOfferStorageKey);localStorage.removeItem('smartCartonReadState')}catch{}setS(initialState());setToasts([]);setShiftFilter('All Shifts');setWho(null)}}><${I.RotateCcw}/>Reset Demo</button>
       </header>`;
     }
 
@@ -941,7 +986,7 @@
           'Need Polybags':()=>action('NEED_POLYBAGS','requested polybags',n=>{const x=n.modules.find(v=>v.id===m.id);x.polybagStatus='Requested';x.polybagState='requested';n.requests.push({id:Date.now(),moduleId:m.id,section:x.section,item:'Polybags',department:'RM_STORE',text:'Need Polybags',status:'Pending',deliveryState:'requested',shift:who.shift})},'Status: requested'),
           'Need Material':()=>action('NEED_MATERIAL','requested material',n=>{const x=n.modules.find(v=>v.id===m.id);x.materialStatus='Awaiting Traveler Delivery';x.materialState='requested';n.requests.push({id:Date.now(),moduleId:m.id,section:x.section,item:'Material',department:'RM_STORE',text:'Need Material',status:'Pending',deliveryState:'requested',shift:who.shift})},'Status: requested'),
           'Need Cut':()=>action('NEED_CUT','requested cut delivery',n=>{const x=n.modules.find(v=>v.id===m.id);x.cutNeedStatus='Awaiting Traveler Delivery';x.cutState='requested';n.requests.push({id:Date.now(),moduleId:m.id,section:x.section,item:'Cut',department:'CUTTING',text:'Need Cut',status:'Pending',deliveryState:'requested',shift:who.shift})},'Status: requested'),
-          'Offer to Traveler (AGV)':()=>{const live=n=>n.modules.find(v=>v.id===m.id&&v.shift===who.shift&&v.section===section); if(canReadyPickup)action('BARCODE_OFFER_TO_TRAVELER','barcode carton offered to traveler',n=>{const x=live(n);if(x){const offeredAt=Date.now();x.pickup=true;x.offeredToTravelerAt=offeredAt;x.status='GREEN';const linked=safeArray(n.barcodePool).find(b=>b.id===x.barcodeId);if(linked){linked.status='READY_FOR_AGV';persistBarcodeState(n.barcodePool,n.barcodeShiftStarts||{});}const hour=offeredHourBucket(offeredAt,who.shift);n.hourlyEvents=[{id:`${Date.now()}-${x.id}`,shift:who.shift,section:x.section,hour,offeredToTravelerAt:offeredAt,moduleId:x.id,barcodeId:x.barcodeId,type:'BARCODE_OFFER_TO_TRAVELER',qty:Number(x.cartonQty)||0,at:offeredAt},...safeArray(n.hourlyEvents)];persistHourlyEvents(n.hourlyEvents);}},`Barcode ${m.barcodeId} • PO ${m.productionOrder} • Line ${m.lineItem} • Qty ${m.cartonQty}`,m.id,true)}
+          'Offer to Traveler (AGV)':()=>{const live=n=>n.modules.find(v=>v.id===m.id&&v.shift===who.shift&&v.section===section); if(canReadyPickup)action('BARCODE_OFFER_TO_TRAVELER','barcode carton offered to traveler',n=>{const x=live(n);if(x){const offeredAt=Date.now();x.pickup=true;x.offeredToTravelerAt=offeredAt;x.status='GREEN';const linked=safeArray(n.barcodePool).find(b=>b.id===x.barcodeId);if(linked){linked.status='READY_FOR_AGV';persistBarcodeState(n.barcodePool,n.barcodeShiftStarts||{});}const hour=offeredHourBucket(offeredAt,who.shift);const event={id:`${who.shift}:${offeredAt}:${x.barcodeId||x.id}`,barcodeId:x.barcodeId||x.id,moduleId:x.id,section:x.section,shift:who.shift,offeredAt,hourBucket:`H${hour||1}`,isDemoEvent:false,type:'BARCODE_OFFER_TO_TRAVELER',qty:Number(x.cartonQty)||0};n.cartonOfferEvents=dedupeCartonOfferEvents([event,...safeArray(n.cartonOfferEvents)]);persistCartonOfferEvents(n.cartonOfferEvents);n.hourlyEvents=[{id:`${Date.now()}-${x.id}`,shift:who.shift,section:x.section,hour,offeredToTravelerAt:offeredAt,moduleId:x.id,barcodeId:x.barcodeId,type:'BARCODE_OFFER_TO_TRAVELER',qty:Number(x.cartonQty)||0,at:offeredAt},...safeArray(n.hourlyEvents)];persistHourlyEvents(n.hourlyEvents);}},`Barcode ${m.barcodeId} • PO ${m.productionOrder} • Line ${m.lineItem} • Qty ${m.cartonQty}`,m.id,true)}
         };
         mutations[option]?.();
       };
@@ -1400,10 +1445,11 @@
       };
       const ready=safeArray(s?.requests).filter(r=>r.status==='Ready for Traveler'&&r.shift===who.shift);
       const green=safeArray(s?.modules).filter(m=>m.status==='GREEN'&&m.shift===who.shift);
-      const travelerOfferEvents=safeArray(s?.hourlyEvents).filter(e=>e.type==='BARCODE_OFFER_TO_TRAVELER'&&e.shift===who.shift);
-      const travelerHeatmap=rushHeatmap(travelerOfferEvents,who.shift);
+      const travelerOfferEvents=safeArray(s?.cartonOfferEvents).filter(e=>e.shift===who.shift);
+      const travelerAnalytics=computeHourlySectionAnalytics(travelerOfferEvents,who.shift);
+      const travelerHeatmap=travelerAnalytics.matrix;
       const travelerPriorities=travelerHeatmap.map(row=>row.reduce((a,b)=>Math.max(a,b),0));
-      const travelerPeakHour=Math.max(...travelerPriorities)>0?travelerPriorities.indexOf(Math.max(...travelerPriorities))+1:null;
+      const travelerPeakHour=travelerAnalytics.peakHour;
       const currentBucket=offeredHourBucket(Date.now(),who.shift);
       const currentPeakSection=currentBucket?(()=>{const row=travelerHeatmap[currentBucket-1]||[];const max=Math.max(...row,0);return max>0?row.indexOf(max)+1:null;})():null;
       const filteredPickupRequests=ready.filter(r=>!sectionFilter||r.section===sectionFilter);
@@ -1665,9 +1711,9 @@
       const totalCartonsSent=moduleMetrics.reduce((sum,v)=>sum+v.cartons,0);
       const lineBalanceQty=moduleMetrics.reduce((sum,v)=>sum+v.pendingQty,0);
       const lineBalanceCartons=moduleMetrics.reduce((sum,v)=>sum+(v.pendingQty>0?1:0),0);
-      const hourlyEvents=safeArray(s?.hourlyEvents).filter(e=>shiftFilter==='All Shifts'||e.shift===shiftFilter);
-      const offerEvents=hourlyEvents.filter(e=>e.type==='BARCODE_OFFER_TO_TRAVELER');
-      const peakGrid=Array.from({length:8},(_,i)=>Array.from({length:4},(_,j)=>offerEvents.filter(e=>offeredHourBucket(e.offeredToTravelerAt||e.at,e.shift)==i+1&&e.section===`Section ${j+1}`).reduce((sum,e)=>sum+(Number(e.qty)||0),0)));
+      const offerEvents=safeArray(s?.cartonOfferEvents).filter(e=>shiftFilter==='All Shifts'||e.shift===shiftFilter);
+      const analyticsByShift=shiftFilter==='All Shifts'?['Shift A','Shift B'].map(shift=>computeHourlySectionAnalytics(offerEvents,shift)):[computeHourlySectionAnalytics(offerEvents,shiftFilter)];
+      const peakGrid=analyticsByShift.length===1?analyticsByShift[0].matrix:Array.from({length:8},(_,i)=>Array.from({length:4},(_,j)=>analyticsByShift.reduce((sum,a)=>sum+a.matrix[i][j],0)));
       const sectionPriority=Array.from({length:8},(_,i)=>{
         const values=peakGrid[i];
         const max=Math.max(...values);
@@ -1861,6 +1907,7 @@
         setAutoDemo(false);
         demoStep.current=0;
         demoTransitionLog.current=new Set();
+        setS(p=>({...p,cartonOfferEvents:safeArray(p.cartonOfferEvents).filter(e=>!e.isDemoEvent)}));
         try{localStorage.removeItem('smartCartonAqlState')}catch{}
         try{localStorage.removeItem(agvStorageKey)}catch{}
         try{localStorage.removeItem(completedStorageKey)}catch{}
@@ -1868,6 +1915,7 @@
         try{localStorage.removeItem(barcodeStorageKey)}catch{}
         try{localStorage.removeItem(hourlyStorageKey)}catch{}
         try{localStorage.removeItem(packingStorageKey)}catch{}
+        try{localStorage.removeItem(cartonOfferStorageKey)}catch{}
         try{localStorage.removeItem('smartCartonReadState')}catch{}
         setS(initialState());
         setToasts([]);
@@ -1885,7 +1933,10 @@
         setWho(session);
       };
       useEffect(()=>{
-        if(!autoDemo)return;
+        if(!autoDemo){
+          setS(p=>({...p,cartonOfferEvents:safeArray(p.cartonOfferEvents).filter(e=>!e.isDemoEvent)}));
+          return;
+        }
         demoTransitionLog.current=new Set();
         const run=()=>{
           demoStep.current=(demoStep.current+1)%6;
@@ -1949,6 +2000,12 @@
               if(phase===2||phase===4||phase===5){
                 const at=phase===4?(m.offeredToTravelerAt||Date.now()):Date.now();
                 const event={id:`demo-hour-${demoStep.current}-${id}`,shift:m.shift,section:m.section,hour:offeredHourBucket(at,m.shift)||(index%8)+1,offeredToTravelerAt:phase===4?at:undefined,moduleId:id,barcodeId:m.barcodeId,type:phase===4?'BARCODE_OFFER_TO_TRAVELER':kind,qty:100,at};
+                if(phase===4){
+                  const hour=offeredHourBucket(at,m.shift);
+                  const sharedEvent={id:`demo-${who?.role||'APP'}:${at}:${m.barcodeId||id}`,barcodeId:m.barcodeId||id,moduleId:id,section:m.section,shift:m.shift,offeredAt:at,hourBucket:`H${hour||1}`,isDemoEvent:true};
+                  next.cartonOfferEvents=dedupeCartonOfferEvents([sharedEvent,...safeArray(next.cartonOfferEvents)]);
+                  persistCartonOfferEvents(next.cartonOfferEvents);
+                }
                 next.hourlyEvents=[event,...safeArray(next.hourlyEvents).filter(e=>e.id!==event.id)].slice(0,400);
                 persistHourlyEvents(next.hourlyEvents);
               }
