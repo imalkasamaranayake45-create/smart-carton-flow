@@ -122,6 +122,26 @@
     const agvStorageKey='smartCartonAgvFlowState';
     const completedStorageKey='smartCartonCompletedActions';
     const dailyTargetStorageKey='smartCartonDailyTargets';
+    const barcodeStorageKey='smartCartonBarcodes';
+    const hourlyStorageKey='smartCartonHourlyEvents';
+    function loadBarcodeState() {
+      try{
+        const saved=JSON.parse(localStorage.getItem(barcodeStorageKey)||'{}');
+        return {pool:Array.isArray(saved.pool)?saved.pool:[],shiftStarts:saved.shiftStarts||{}};
+      }catch{return {pool:[],shiftStarts:{}};}
+    }
+    function persistBarcodeState(pool,shiftStarts){
+      try{localStorage.setItem(barcodeStorageKey,JSON.stringify({pool:Array.isArray(pool)?pool:[],shiftStarts:shiftStarts||{}}));}catch{}
+    }
+    function loadHourlyEvents(){
+      try{
+        const saved=JSON.parse(localStorage.getItem(hourlyStorageKey)||'[]');
+        return Array.isArray(saved)?saved:[];
+      }catch{return [];}
+    }
+    function persistHourlyEvents(events){
+      try{localStorage.setItem(hourlyStorageKey,JSON.stringify(Array.isArray(events)?events:[]));}catch{}
+    }
     function loadDailyTargets() {
       try{
         const saved=JSON.parse(localStorage.getItem(dailyTargetStorageKey)||'{}');
@@ -211,6 +231,7 @@
       id, brand, styleCode, section, status, packedQty, targetQty:100, shift, aqlMinutesRemaining:aqlSeconds,
       qcoActive:false, qcoReason:'', lowCartons:false, failed:false, pickup:false, aqlPassed:false,
       dailyTargetQty:0, dispatchedCartons:0, dispatchedQty:0,
+      barcodeId:'', productionOrder:'', lineItem:'', cartonQty:0, aqlDefectReason:'',
       qcoHoldSeconds:0,
       cartonStatus:'Idle', polybagState:'notRequested', materialState:'notRequested', cutState:'notRequested', polybagStatus:'Idle', materialStatus:'Idle', cutNeedStatus:'Idle',
       agvLifecycle:'', ...extra
@@ -221,6 +242,9 @@
       return {
         modules,
         requests:[], breakdowns:[], notifications:[], auditLogs:[],
+        barcodePool:loadBarcodeState().pool,
+        barcodeShiftStarts:loadBarcodeState().shiftStarts,
+        hourlyEvents:loadHourlyEvents(),
         completedActions:[],
         agvFlowState:loadAgvFlowState(),
         defects:{},
@@ -248,6 +272,10 @@
       AGV_DISPATCH:['TRAVELER'],
       AGV_ARRIVED:['TRAVELER','MODULE_TL'],
       AGV_BUSY_HOLD:['TRAVELER','MODULE_TL'],
+      BARCODE_REGISTERED:['TRAVELER','MODULE_TL'],
+      BARCODE_ASSIGNED:['TRAVELER','MODULE_TL'],
+      BARCODE_AQL_REQUEST:['QUALITY_AQL','TRAVELER','MODULE_TL'],
+      BARCODE_OFFER_TO_TRAVELER:['TRAVELER','MODULE_TL'],
       BREAKDOWN_REPORTED:['MECHANIC'],
       BONDING_REPORTED:['BONDING'],
       SAW_REPORTED:['SAW'],
@@ -586,7 +614,7 @@
         <button type="button" class=${'btn '+(autoDemo?'!bg-cyan-700 !border-cyan-300':'')} aria-pressed=${autoDemo} onClick=${()=>setAutoDemo(v=>!v)}>
           ${autoDemo?'Auto Demo: ON':'Auto Demo: OFF'}
         </button>
-        <button class="btn" onClick=${()=>{setAutoDemo(false);try{localStorage.removeItem('smartCartonAqlState');localStorage.removeItem(agvStorageKey);localStorage.removeItem(completedStorageKey);localStorage.removeItem(dailyTargetStorageKey);localStorage.removeItem('smartCartonReadState')}catch{}setS(initialState());setToasts([]);setShiftFilter('All Shifts');setWho(null)}}><${I.RotateCcw}/>Reset Demo</button>
+        <button class="btn" onClick=${()=>{setAutoDemo(false);try{localStorage.removeItem('smartCartonAqlState');localStorage.removeItem(agvStorageKey);localStorage.removeItem(completedStorageKey);localStorage.removeItem(dailyTargetStorageKey);localStorage.removeItem(barcodeStorageKey);localStorage.removeItem(hourlyStorageKey);localStorage.removeItem('smartCartonReadState')}catch{}setS(initialState());setToasts([]);setShiftFilter('All Shifts');setWho(null)}}><${I.RotateCcw}/>Reset Demo</button>
       </header>`;
     }
 
@@ -656,6 +684,10 @@
       const [rmItems,setRmItems]=useState([]);
       const [rmOther,setRmOther]=useState('');
       const [rmQty,setRmQty]=useState(100);
+      const [manualHour,setManualHour]=useState(1);
+      const [productionOrder,setProductionOrder]=useState('');
+      const [lineItem,setLineItem]=useState('');
+      const [cartonQty,setCartonQty]=useState(0);
       const [qcoReason,setQcoReason]=useState('Style Change');
       const [qcoOther,setQcoOther]=useState('');
       const [selected,setSelected]=useState([]);
@@ -703,6 +735,26 @@
       const dispatchedCartons=Math.max(0,Number(m.dispatchedCartons)||0);
       const inLinePendingQty=Math.max(0,(Number(m.packedQty)||0)-(Number(m.dispatchedQty)||0));
       const remainingTargetQty=Math.max(0,(Number(m.dailyTargetQty)||0)-dispatchedQty);
+      const linkedBarcode=safeArray(s?.barcodePool).find(b=>b.id===m.barcodeId);
+      const assignBarcode=()=>{
+        const available=safeArray(s?.barcodePool).find(b=>b.shift===who.shift&&b.status==='AVAILABLE');
+        if(!available){
+          notify(setToasts,{id:`no-barcode-${Date.now()}`,message:'No barcode available in pool',critical:true});
+          return;
+        }
+        const po=productionOrder.trim();
+        const li=lineItem.trim();
+        const qty=Math.max(1,Math.floor(Number(cartonQty)||0));
+        if(!po||!li||qty<1)return;
+        setS(p=>{
+          const pool=safeArray(p.barcodePool).map(b=>b.id===available.id?{...b,status:'ASSIGNED',moduleId:m.id,section:m.section,productionOrder:po,lineItem:li,cartonQty:qty,shift:who.shift,assignedAt:Date.now()}:b);
+          persistBarcodeState(pool,p.barcodeShiftStarts||{});
+          const events=safeArray(p.hourlyEvents);
+          persistHourlyEvents(events);
+          return {...p,barcodePool:pool,modules:safeArray(p.modules).map(v=>v.id===m.id?({...v,barcodeId:available.id,productionOrder:po,lineItem:li,cartonQty:qty,packedQty:qty>100?100:qty,status:'BLUE'}):v)};
+        });
+        action('BARCODE_ASSIGNED',`${available.id} assigned to ${m.id}`,n=>{},`PO ${po} • Line Item ${li} • Qty ${qty}`,m.id);
+      };
 
       const sendTraveler=(option)=>{
         const mutations={
@@ -710,7 +762,7 @@
           'Need Polybags':()=>action('NEED_POLYBAGS','requested polybags',n=>{const x=n.modules.find(v=>v.id===m.id);x.polybagStatus='Requested';x.polybagState='requested';n.requests.push({id:Date.now(),moduleId:m.id,section:x.section,item:'Polybags',department:'RM_STORE',text:'Need Polybags',status:'Pending',deliveryState:'requested',shift:who.shift})},'Status: requested'),
           'Need Material':()=>action('NEED_MATERIAL','requested material',n=>{const x=n.modules.find(v=>v.id===m.id);x.materialStatus='Awaiting Traveler Delivery';x.materialState='requested';n.requests.push({id:Date.now(),moduleId:m.id,section:x.section,item:'Material',department:'RM_STORE',text:'Need Material',status:'Pending',deliveryState:'requested',shift:who.shift})},'Status: requested'),
           'Need Cut':()=>action('NEED_CUT','requested cut delivery',n=>{const x=n.modules.find(v=>v.id===m.id);x.cutNeedStatus='Awaiting Traveler Delivery';x.cutState='requested';n.requests.push({id:Date.now(),moduleId:m.id,section:x.section,item:'Cut',department:'CUTTING',text:'Need Cut',status:'Pending',deliveryState:'requested',shift:who.shift})},'Status: requested'),
-          'Ready to Pickup':()=>{const live=n=>n.modules.find(v=>v.id===m.id&&v.shift===who.shift&&v.section===section); if(canReadyPickup)action('READY_TO_PICK','marked ready to pickup',n=>{const x=live(n);if(x)x.pickup=true;},'Status: Ready to Pickup',m.id,true)}
+          'Offer to Traveler (AGV)':()=>{const live=n=>n.modules.find(v=>v.id===m.id&&v.shift===who.shift&&v.section===section); if(canReadyPickup)action('BARCODE_OFFER_TO_TRAVELER','barcode carton offered to traveler',n=>{const x=live(n);if(x){x.pickup=true;x.status='GREEN';const linked=safeArray(n.barcodePool).find(b=>b.id===x.barcodeId);if(linked){linked.status='READY_FOR_AGV';persistBarcodeState(n.barcodePool,n.barcodeShiftStarts||{});}n.hourlyEvents=[{id:`${Date.now()}-${x.id}`,shift:who.shift,section:x.section,hour:Math.max(1,Math.min(8,manualHour)),moduleId:x.id,barcodeId:x.barcodeId,type:'BARCODE_OFFER_TO_TRAVELER',qty:Number(x.cartonQty)||0,at:Date.now()},...safeArray(n.hourlyEvents)];persistHourlyEvents(n.hourlyEvents);}},`Barcode ${m.barcodeId} • PO ${m.productionOrder} • Line ${m.lineItem} • Qty ${m.cartonQty}`,m.id,true)}
         };
         mutations[option]?.();
       };
@@ -732,6 +784,16 @@
               ${targetSaved&&h`<span class="submitted-pill">Saved</span>`}
             </div>
           </div>
+        </section>
+        <section class="glass card p-4 space-y-3">
+          <div class="flex items-end gap-3"><div class="mr-auto"><div class="text-xs tracking-[.22em] text-cyan-300">BARCODE-LINKED CARTON REQUEST</div><h2 class="text-2xl">Production Order / Line Item</h2></div>${linkedBarcode&&h`<span class="submitted-pill">${linkedBarcode.id} • ${linkedBarcode.status}</span>`}</div>
+          <div class="grid md:grid-cols-3 gap-3">
+            <label class="text-xs text-slate-400">PRODUCTION ORDER NO.<input class="control" value=${productionOrder} onInput=${e=>setProductionOrder(e.target.value)} placeholder="Enter PO" /></label>
+            <label class="text-xs text-slate-400">LINE ITEM NO.<input class="control" value=${lineItem} onInput=${e=>setLineItem(e.target.value)} placeholder="Enter line item" /></label>
+            <label class="text-xs text-slate-400">CARTON QTY<input class="control" type="number" min="1" value=${cartonQty} onInput=${e=>setCartonQty(Math.max(0,Math.floor(Number(e.target.value)||0)))} /></label>
+          </div>
+          <button class=${'btn w-full '+(m.barcodeId?'submitted-action':'')} disabled=${!!m.barcodeId||!productionOrder.trim()||!lineItem.trim()||cartonQty<1} onClick=${assignBarcode}>${m.barcodeId?'Barcode Assigned':'Assign Available Barcode'}</button>
+          ${!safeArray(s?.barcodePool).some(b=>b.shift===who.shift&&b.status==='AVAILABLE')&&h`<div class="text-sm text-amber-300">No barcode available in pool</div>`}
         </section>
         <section class="glass card p-3" aria-label="Live AGV route strip">
           ${(()=>{
@@ -804,20 +866,24 @@
           </section>
           <section class="glass card p-4 space-y-3">
             <h2 class="text-2xl"><span class="text-sky-400 mr-2">3.</span>AQL Audit</h2>
+            <label class="text-xs text-slate-400">MANUAL SHIFT HOUR
+              <select class="control" value=${manualHour} onChange=${e=>setManualHour(+e.target.value)}>${Array.from({length:8},(_,i)=>h`<option key=${i+1} value=${i+1}>Hour ${i+1}</option>`)}</select>
+            </label>
+            ${m.barcodeId?h`<div class="text-xs text-cyan-300">Barcode ${m.barcodeId} • PO ${m.productionOrder||'-'} • Line ${m.lineItem||'-'} • Qty ${m.cartonQty||0}</div>`:h`<div class="text-xs text-amber-300">Link a barcode before AQL</div>`}
             <label class="text-xs text-slate-400">PACKED QTY (NO WEIGHT FIELD)<input class="control" type="number" min="1" max="100" value=${packed} onInput=${e=>setPacked(+e.target.value)}/></label>
             ${packed>0&&packed<100&&h`<div class="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-amber-300 font-bold">PARTIAL CARTON</div>`}
-            <div class="flex items-center gap-2"><button class=${'btn w-full '+(aqlOffered?'submitted-action':'!bg-orange-700')} disabled=${aqlOffered||packed<1||packed>100||m.status==='ORANGE'||m.status==='GREEN'} onClick=${()=>{clearCompleted(setS,who.shift,m.id,['AQL_PASS','AQL_FAIL','READY_TO_PICK']);markCompleted(setS,who.shift,m.id,'AQL_OFFER');action('AQL_OFFER','offered for AQL audit',n=>{const x=n.modules.find(v=>v.id===m.id&&v.shift===who.shift&&v.section===section);if(x){x.packedQty=packed;x.status='ORANGE';x.failed=false;x.aqlPassed=false;x.pickup=false;x.aqlMinutesRemaining=5400;persistAqlState(n.modules)}},packed<100?'PARTIAL CARTON':'FULL CARTON')}}><${I.ClipboardCheck}/>Offer for AQL Audit</button>${aqlOffered&&h`<span class="submitted-pill">Offered</span>`}</div>
+            <div class="flex items-center gap-2"><button class=${'btn w-full '+(aqlOffered?'submitted-action':'!bg-orange-700')} disabled=${aqlOffered||!m.barcodeId||packed<1||packed>100||m.status==='ORANGE'||m.status==='GREEN'} onClick=${()=>{clearCompleted(setS,who.shift,m.id,['AQL_PASS','AQL_FAIL','READY_TO_PICK']);markCompleted(setS,who.shift,m.id,'AQL_OFFER');action('AQL_OFFER','barcode offered for AQL audit',n=>{const x=n.modules.find(v=>v.id===m.id&&v.shift===who.shift&&v.section===section);if(x){x.packedQty=packed;x.status='ORANGE';x.failed=false;x.aqlPassed=false;x.pickup=false;x.aqlMinutesRemaining=5400;const linked=safeArray(n.barcodePool).find(b=>b.id===x.barcodeId);if(linked){linked.status='IN_AQL';persistBarcodeState(n.barcodePool,n.barcodeShiftStarts||{});}n.hourlyEvents=[{id:`${Date.now()}-${x.id}-offer`,shift:who.shift,section:x.section,hour:Math.max(1,Math.min(8,manualHour)),moduleId:x.id,barcodeId:x.barcodeId,type:'AQL_OFFER',qty:Number(x.cartonQty)||0,at:Date.now()},...safeArray(n.hourlyEvents)];persistHourlyEvents(n.hourlyEvents);persistAqlState(n.modules)}},`Barcode ${m.barcodeId} • PO ${m.productionOrder} • Line ${m.lineItem} • Qty ${m.cartonQty}`,m.id)}}><${I.ClipboardCheck}/>Offer for AQL Audit</button>${aqlOffered&&h`<span class="submitted-pill">Offered</span>`}</div>
           </section>
           <section class="glass card p-4 space-y-3">
             <h2 class="text-2xl"><span class="text-sky-400 mr-2">4.</span>Travelers</h2>
-            <div class="flex flex-wrap gap-2">${['Need Carton','Need Polybags','Need Material','Need Cut','Ready to Pickup'].map(v=>{
-              const ready=v==='Ready to Pickup';
+            <div class="flex flex-wrap gap-2">${['Need Carton','Need Polybags','Need Material','Need Cut','Offer to Traveler (AGV)'].map(v=>{
+              const ready=v==='Offer to Traveler (AGV)';
               const actionKey=ready?'READY_TO_PICK':`TRAVELER_${v.replaceAll(' ','_').toUpperCase()}`;
               const sent=isCompleted(s,who.shift,m.id,actionKey);
-              return h`<div key=${v} class="flex items-center gap-1"><button disabled=${(ready&&!canReadyPickup)||sent} class=${'chip '+(selected.includes(v)?'active':'')+(sent?'submitted-action':'')+(ready?(canReadyPickup?'!border-green-500 !text-green-400 ring-sky-400':' opacity-40'): '')} style=${ready&&canReadyPickup&&!sent?{borderColor:'#22C55E',color:'#22C55E',boxShadow:'0 0 14px rgba(34,197,94,.35)'}:undefined} onClick=${()=>toggle(selected,setSelected,v)}>${selected.includes(v)?'✓ ':''}${ready?(canReadyPickup?'Ready to Pickup':'Ready to Pickup • Locked'):v}</button>${sent&&h`<span class="submitted-pill">Sent</span>`}</div>`;
+              return h`<div key=${v} class="flex items-center gap-1"><button disabled=${(ready&&!canReadyPickup)||sent||!m.barcodeId} class=${'chip '+(selected.includes(v)?'active':'')+(sent?'submitted-action':'')+(ready?(canReadyPickup?'!border-green-500 !text-green-400 ring-sky-400':' opacity-40'): '')} style=${ready&&canReadyPickup&&!sent?{borderColor:'#22C55E',color:'#22C55E',boxShadow:'0 0 14px rgba(34,197,94,.35)'}:undefined} onClick=${()=>toggle(selected,setSelected,v)}>${selected.includes(v)?'✓ ':''}${ready?(canReadyPickup?'Offer to Traveler (AGV)':'Offer to Traveler • Locked'):v}</button>${sent&&h`<span class="submitted-pill">Sent</span>`}</div>`;
             })}</div>
             ${!canReadyPickup&&h`<div class="text-xs text-slate-400">Requires AQL PASS</div>`}
-            <button class=${'btn w-full '+(!selected.length?'submitted-action':'')} disabled=${!selected.length} onClick=${()=>{selected.forEach(v=>{const key=v==='Ready to Pickup'?'READY_TO_PICK':`TRAVELER_${v.replaceAll(' ','_').toUpperCase()}`;markCompleted(setS,who.shift,m.id,key);sendTraveler(v)});setSelected([])}}>Send Selected Request${selected.length!==1?'s':''}</button>
+            <button class=${'btn w-full '+(!selected.length?'submitted-action':'')} disabled=${!selected.length} onClick=${()=>{selected.forEach(v=>{const key=v==='Offer to Traveler (AGV)'?'READY_TO_PICK':`TRAVELER_${v.replaceAll(' ','_').toUpperCase()}`;markCompleted(setS,who.shift,m.id,key);sendTraveler(v)});setSelected([])}}>Send Selected Request${selected.length!==1?'s':''}</button>
             <div class="grid grid-cols-2 gap-2 text-xs"><span>Carton: <b>${m.cartonStatus}</b></span><span>Polybags: <b>${m.polybagStatus}</b></span><span>Material: <b>${m.materialStatus}</b></span><span>Cut: <b>${m.cutNeedStatus}</b></span></div>
           </section>
           <section class="glass card p-4 space-y-3">
@@ -877,6 +943,7 @@
     function Quality({s,setS,who,setToasts}) {
       const [defect,setDefect]=useState('Stitching');
       const [other,setOther]=useState('');
+      const [manualHour,setManualHour]=useState(1);
       const action=(kind,message,mutation,details='',critical=false,moduleId='')=>{
         const item=emit(setS,who,kind,message,mutation,details,moduleId,critical);notify(setToasts,item);
       };
@@ -887,13 +954,33 @@
         action(pass?'AQL_PASS':'AQL_FAIL',`${m.id} AQL ${pass?'PASS':'FAIL'}${pass?'':' • '+defectName}`,n=>{
           const x=n.modules.find(v=>v.id===m.id&&v.shift===who.shift&&v.section===m.section);
           if(!x)return;
-          x.status=pass?'GREEN':'RED';x.failed=!pass;x.aqlPassed=pass===true;x.pickup=pass===true?false:x.pickup;
+          x.status=pass?'GREEN':'RED';x.failed=!pass;x.aqlPassed=pass===true;x.pickup=pass===true?false:x.pickup;x.aqlDefectReason=pass?'':defectName;
+          const pool=safeArray(n.barcodePool).map(b=>b.id===x.barcodeId?{...b,status:pass?'READY_FOR_AGV':'AVAILABLE',moduleId:pass?x.id:'',productionOrder:pass?b.productionOrder:'',lineItem:pass?b.lineItem:'',cartonQty:pass?b.cartonQty:0}:b);
+          n.barcodePool=pool;
+          persistBarcodeState(pool,n.barcodeShiftStarts||{});
+          const event={id:`${Date.now()}-${m.id}`,shift:who.shift,section:x.section||m.section,hour:Math.max(1,Math.min(8,Number(manualHour)||1)),moduleId:x.id,barcodeId:x.barcodeId,type:pass?'AQL_PASS':'AQL_FAIL',defectReason:x.aqlDefectReason||'',qty:Number(x.cartonQty)||0,at:Date.now()};
+          n.hourlyEvents=[event,...safeArray(n.hourlyEvents)];
+          persistHourlyEvents(n.hourlyEvents);
           persistAqlState(n.modules);
           if(!pass){n.defects[defectName]=(n.defects[defectName]||0)+1;n.defectEvents.push({name:defectName,shift:who.shift,reason:defectName});}
         },pass?'AQL passed / ready for AGV':'Defect: '+defectName,!pass,m.id);
       };
       return h`<div class="space-y-3">
         <div class="flex flex-wrap items-end gap-3"><div class="mr-auto"><div class="text-xs tracking-[.25em] text-sky-400">QUALITY CONTROL</div><h2 class="text-3xl">AQL Smart Priority Queue</h2></div></div>
+        <label class="text-xs text-slate-400">MANUAL SHIFT HOUR
+          <select class="control" value=${manualHour} onChange=${e=>setManualHour(+e.target.value)}>${Array.from({length:8},(_,i)=>h`<option key=${i+1} value=${i+1}>Hour ${i+1}</option>`)}</select>
+        </label>
+        <label class="text-xs text-slate-400">SHIFT START TIME
+          <input class="control" type="time" value=${shiftStart} onChange=${e=>{
+            const value=e.target.value;
+            setShiftStart(value);
+            setS(p=>{
+              const shiftStarts={...(p.barcodeShiftStarts||{}),[who.shift]:value};
+              persistBarcodeState(p.barcodePool||[],shiftStarts);
+              return {...p,barcodeShiftStarts:shiftStarts};
+            });
+          }}/>
+        </label>
         <div class="glass card p-3 text-xs text-slate-400">Priority: non-QCO ORANGE / SLA → RED breach → GREEN ready → PURPLE QCO last</div>
         <div class="grid md:grid-cols-2 xl:grid-cols-3 gap-4">
           ${safeArray(s?.modules).filter(m=>m.shift===who.shift).sort((a,b)=>rank(a)-rank(b)||a.aqlMinutesRemaining-b.aqlMinutesRemaining).map(m=>{
@@ -905,6 +992,7 @@
               <${ModuleTile} m=${m}/>
               <div class="glass card p-4 mt-2" style=${{borderTop:'1px solid rgba(148,163,184,.12)'}}>
                 <div class="flex items-center justify-between mb-3"><h3 class="text-xl font-bold">AQL Audit Decision</h3><span class="submitted-pill">${active?'Decision Ready':idle?'Idle / 0 pcs':'Submitted'}</span></div>
+                ${m.barcodeId&&h`<div class="text-xs text-cyan-300 mb-2">Barcode ${m.barcodeId} • PO ${m.productionOrder||'-'} • Line ${m.lineItem||'-'} • Qty ${m.cartonQty||0}</div>`}
                 <label class="block text-xs text-slate-400 mb-2">Defect Reason
                   <select class="control mt-1" value=${defect} onChange=${e=>setDefect(e.target.value)}>${['Stitching','Color Shading','Measurement','Missing Label','Stain/Oil','Other'].map(v=>h`<option key=${v}>${v}</option>`)}</select>
                 </label>
@@ -926,6 +1014,9 @@
       const [arrivalModule,setArrivalModule]=useState(safeArray(s?.modules).find(m=>m.shift===who.shift)?.id||'');
       const [holdReason,setHoldReason]=useState('AGV Busy / High Queue');
       const [customReason,setCustomReason]=useState('');
+      const [barcodeInput,setBarcodeInput]=useState('');
+      const [manualHour,setManualHour]=useState(1);
+      const [shiftStart,setShiftStart]=useState(s?.barcodeShiftStarts?.[who.shift]||'');
       const liveFlow=s?.agvFlowState?.[who.shift]||{status:'ACTIVE_FLOW',arrivedCount:0,reason:'',updatedAt:null};
       const arrivalSubmitted=isCompleted(s,who.shift,arrivalModule,'AGV_ARRIVAL');
       const holdSubmitted=isCompleted(s,who.shift,arrivalModule,'AGV_BUSY_HOLD');
@@ -933,6 +1024,18 @@
       useEffect(()=>setArrivedCount(Number(liveFlow.arrivedCount)||0),[liveFlow.arrivedCount]);
       const action=(kind,message,mutation,details='',critical=false,moduleId='')=>{
         const item=emit(setS,who,kind,message,mutation,details,moduleId,critical);notify(setToasts,item);
+      };
+      const registerBarcodes=()=>{
+        const ids=[...new Set(barcodeInput.split(/[\s,;\n]+/).map(v=>v.trim()).filter(Boolean))];
+        if(!ids.length)return;
+        setS(p=>{
+          const existing=new Set(safeArray(p.barcodePool).map(b=>b.id));
+          const pool=[...safeArray(p.barcodePool),...ids.filter(id=>!existing.has(id)).map(id=>({id,status:'AVAILABLE',shift:who.shift,moduleId:'',section:'',productionOrder:'',lineItem:'',cartonQty:0,registeredAt:Date.now()}))];
+          persistBarcodeState(pool,p.barcodeShiftStarts||{});
+          return {...p,barcodePool:pool};
+        });
+        action('BARCODE_REGISTERED',`${ids.length} barcode${ids.length===1?'':'s'} registered`,n=>{},`Barcodes: ${ids.join(', ')}`,false,'');
+        setBarcodeInput('');
       };
       const setFlowStatus=(status,reason='',nextCount=arrivedCount)=>{
         setS(p=>{
@@ -980,6 +1083,8 @@
           n.modules.forEach(m=>{
             if(!selected.includes(m.id))return;
             m.agvLifecycle='En Route to FG Store';
+            const linked=safeArray(n.barcodePool).find(b=>b.id===m.barcodeId);
+            if(linked){linked.status='IN_AGV';linked.transferredAt=Date.now();n.hourlyEvents=[{id:`${Date.now()}-${m.id}`,shift:who.shift,section:m.section,hour:Math.max(1,Math.min(8,Number(manualHour)||1)),moduleId:m.id,barcodeId:m.barcodeId,type:'AGV_DISPATCH',qty:Number(m.cartonQty)||0,at:Date.now()},...safeArray(n.hourlyEvents)];persistHourlyEvents(n.hourlyEvents);}
             const cartonQty=Math.max(0,Number(m.packedQty)||0);
             m.dispatchedCartons=(Number(m.dispatchedCartons)||0)+1;
             m.dispatchedQty=(Number(m.dispatchedQty)||0)+cartonQty;
@@ -987,17 +1092,32 @@
           const count=Math.max(Number(arrivedCount)||0,selected.length);
           const flowState={...(n.agvFlowState||loadAgvFlowState()),[who.shift]:{status:'ACTIVE_FLOW',arrivedCount:count,reason:'',updatedAt:Date.now()}};
           n.agvFlowState=flowState;
+          persistBarcodeState(n.barcodePool,n.barcodeShiftStarts||{});
           persistAgvFlowState(flowState);
           setArrivedCount(count);
         },'Lifecycle: Queued → En Route to FG Store',false,selected.join(','));
         setBatchStatus(selected.join(' • ')+'  •  En Route to FG Store');
       };
       return h`<div class="space-y-4">
+        <section class="glass card p-4 space-y-3" aria-label="Traveler barcode pool">
+          <div class="flex items-end gap-3"><div class="mr-auto"><div class="text-xs tracking-[.22em] text-cyan-300">TRAVELER BARCODE POOL</div><h2 class="text-2xl">${who.shift} • Available Cartons</h2></div><span class="submitted-pill">${safeArray(s?.barcodePool).filter(b=>b.shift===who.shift&&b.status==='AVAILABLE').length} AVAILABLE</span></div>
+          <label class="text-xs text-slate-400">SCAN / PASTE ONE OR MORE BARCODE IDs
+            <textarea class="control" rows="2" placeholder="BC001, BC002&#10;or paste multiple IDs" value=${barcodeInput} onInput=${e=>setBarcodeInput(e.target.value)}></textarea>
+          </label>
+          <div class="flex items-center gap-2"><button class=${'btn '+(!barcodeInput.trim()?'submitted-action':'')} disabled=${!barcodeInput.trim()} onClick=${registerBarcodes}>Register Barcodes</button><span class="text-xs text-slate-400">Submitted IDs become AVAILABLE for this shift</span></div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-sm border-collapse"><thead><tr class="border-b border-slate-700">${['Barcode','Status','Module','Section','PO','Line Item','Qty'].map(v=>h`<th key=${v} class="text-left p-2">${v}</th>`)}</tr></thead><tbody>${safeArray(s?.barcodePool).filter(b=>b.shift===who.shift).map(b=>h`<tr key=${b.id} class="border-b border-slate-700/60"><td class="p-2 font-bold">${b.id}</td><td class="p-2">${b.status}</td><td class="p-2">${b.moduleId||'-'}</td><td class="p-2">${b.section||'-'}</td><td class="p-2">${b.productionOrder||'-'}</td><td class="p-2">${b.lineItem||'-'}</td><td class="p-2">${b.cartonQty||0}</td></tr>`)}</tbody></table>
+            ${safeArray(s?.barcodePool).filter(b=>b.shift===who.shift).length===0&&h`<p class="text-slate-400 py-3">No barcodes registered for this shift.</p>`}
+          </div>
+        </section>
         <section class="glass card p-4 space-y-3" aria-label="Traveler AGV control panel">
           <div class="flex flex-wrap items-end gap-3">
             <div class="mr-auto"><div class="text-xs tracking-[.25em] text-cyan-300">TRAVELER AGV CONTROL</div><h2 class="text-2xl">${who.shift} • Flow Operations</h2></div>
             <span class=${'rounded-full px-3 py-1 text-xs font-bold '+(liveFlow.status==='HOLD_REASON'?'bg-red-700':liveFlow.status==='BUSY'?'bg-yellow-500 text-slate-950':'bg-cyan-900 text-cyan-200')}>${liveFlow.status==='HOLD_REASON'?`HOLD: ${liveFlow.reason||'Hold'}`:liveFlow.status==='BUSY'?'BUSY':liveFlow.status==='RETURNING'?'RETURNING':'IN FLOW'} · ${liveFlow.arrivedCount}</span>
           </div>
+          <label class="text-xs text-slate-400">MANUAL SHIFT HOUR
+            <select class="control" value=${manualHour} onChange=${e=>setManualHour(+e.target.value)}>${Array.from({length:8},(_,i)=>h`<option key=${i+1} value=${i+1}>Hour ${i+1}</option>`)}</select>
+          </label>
           <div class="grid md:grid-cols-3 gap-3">
             <label class="text-xs text-slate-400">FLOW STATUS
               <select class="control" value=${liveFlow.status} onChange=${e=>setFlowStatus(e.target.value==='HOLD_REASON'?'HOLD_REASON':e.target.value,liveFlow.reason||'',arrivedCount)}>
@@ -1146,6 +1266,14 @@
       const totalCartonsSent=moduleMetrics.reduce((sum,v)=>sum+v.cartons,0);
       const lineBalanceQty=moduleMetrics.reduce((sum,v)=>sum+v.pendingQty,0);
       const lineBalanceCartons=moduleMetrics.reduce((sum,v)=>sum+(v.pendingQty>0?1:0),0);
+      const hourlyEvents=safeArray(s?.hourlyEvents).filter(e=>shiftFilter==='All Shifts'||e.shift===shiftFilter);
+      const peakGrid=Array.from({length:8},(_,i)=>Array.from({length:4},(_,j)=>hourlyEvents.filter(e=>Number(e.hour)===i+1&&e.section===`Section ${j+1}`).reduce((sum,e)=>sum+(Number(e.qty)||0),0)));
+      const sectionPriority=Array.from({length:8},(_,i)=>{
+        const values=peakGrid[i];
+        const max=Math.max(...values);
+        const index=max>0?values.indexOf(max):0;
+        return max>0?`Section ${index+1}`:'No activity';
+      });
       const dashboardFlow=shiftFilter==='Shift B'?agvFlows['Shift B']:shiftFilter==='Shift A'?agvFlows['Shift A']:((()=>{
         const priority=['HOLD_REASON','BUSY','RETURNING','ACTIVE_FLOW'];
         const active=[agvFlows['Shift A']||{},agvFlows['Shift B']||{}].sort((a,b)=>priority.indexOf(a.status)-priority.indexOf(b.status))[0]||{};
@@ -1239,6 +1367,22 @@
               ['Line Balance / Accumulated Qty',`${lineBalanceCartons} cartons / ${lineBalanceQty} pcs`,'#FACC15']
             ].map(([label,value,color])=>h`<div key=${label} class="glass card p-4"><div class="cond text-5xl" style=${{color}}>${value}</div><div class="text-xs text-slate-400">${label}</div></div>`)}
           </div>
+          <section class="glass card p-4 overflow-x-auto">
+            <div class="mb-3"><div class="text-xs tracking-[.22em] text-cyan-300">PEAK-TIME & SECTION RUSH</div><h2 class="text-2xl">Hour 1-8 × Section 1-4 Carton Heatmap</h2></div>
+            <table class="w-full text-sm border-collapse">
+              <thead><tr class="border-b border-slate-700"><th class="p-2 text-left">Hour</th>${Array.from({length:4},(_,i)=>h`<th key=${i+1} class="p-2 text-left">Section ${i+1}</th>`)}<th class="p-2 text-left">Traveler Priority</th></tr></thead>
+              <tbody>${peakGrid.map((row,i)=>h`<tr key=${i+1} class="border-b border-slate-700/60"><td class="p-2 font-bold">Hour ${i+1}</td>${row.map((qty,j)=>h`<td key=${j} class="p-2"><span class=${qty>0?'rounded px-2 py-1 bg-cyan-900 text-cyan-100':'text-slate-500'}>${qty} pcs</span></td>`)}<td class="p-2 text-amber-300 font-bold">${sectionPriority[i]}</td></tr>`)}</tbody>
+            </table>
+            ${hourlyEvents.length===0&&h`<p class="text-slate-400 py-3">No barcode offer/transfer events recorded.</p>`}
+          </section>
+          <section class="glass card p-4 overflow-x-auto">
+            <div class="mb-3"><div class="text-xs tracking-[.22em] text-cyan-300">LIVE BARCODE TRACKING</div><h2 class="text-2xl">Carton Lifecycle</h2></div>
+            <table class="w-full text-sm border-collapse">
+              <thead><tr class="border-b border-slate-700">${['Barcode','Shift','Module','Section','Status','PO','Line Item','Qty'].map(v=>h`<th key=${v} class="p-2 text-left">${v}</th>`)}</tr></thead>
+              <tbody>${safeArray(s?.barcodePool).filter(b=>shiftFilter==='All Shifts'||b.shift===shiftFilter).map(b=>h`<tr key=${b.id} class="border-b border-slate-700/60"><td class="p-2 font-bold">${b.id}</td><td class="p-2">${b.shift||'-'}</td><td class="p-2">${b.moduleId||'-'}</td><td class="p-2">${b.section||'-'}</td><td class="p-2">${b.status}</td><td class="p-2">${b.productionOrder||'-'}</td><td class="p-2">${b.lineItem||'-'}</td><td class="p-2">${b.cartonQty||0}</td></tr>`)}</tbody>
+            </table>
+            ${safeArray(s?.barcodePool).length===0&&h`<p class="text-slate-400 py-3">No barcode lifecycle records.</p>`}
+          </section>
           ${h`<section class="glass card overflow-hidden">
             <button type="button" class="w-full p-4 text-left flex items-center gap-3 hover:bg-slate-800/40" aria-expanded=${isDispatchBreakdownOpen} aria-controls="dispatch-breakdown-table" onClick=${()=>setIsDispatchBreakdownOpen(v=>!v)}>
               <span class="mr-auto min-w-0"><span class="block text-xs tracking-[.22em] text-cyan-300">MANAGEMENT LINE BALANCE</span><b class="block text-2xl">Module Dispatch Breakdown</b></span>
@@ -1321,6 +1465,8 @@
         try{localStorage.removeItem(agvStorageKey)}catch{}
         try{localStorage.removeItem(completedStorageKey)}catch{}
         try{localStorage.removeItem(dailyTargetStorageKey)}catch{}
+        try{localStorage.removeItem(barcodeStorageKey)}catch{}
+        try{localStorage.removeItem(hourlyStorageKey)}catch{}
         try{localStorage.removeItem('smartCartonReadState')}catch{}
         setS(initialState());
         setToasts([]);
@@ -1348,6 +1494,12 @@
           setS(prev=>{
             const next=structuredClone(prev);
             const cycleKeys=new Set();
+            const demoBarcodes=safeArray(next.barcodePool);
+            ids.forEach((id,index)=>{
+              if(demoBarcodes.some(b=>b.id===`BC${String(index+1).padStart(3,'0')}`))return;
+              demoBarcodes.push({id:`BC${String(index+1).padStart(3,'0')}`,status:'AVAILABLE',shift:index%2?'Shift B':'Shift A',moduleId:'',section:`Section ${index%4+1}`,productionOrder:'',lineItem:'',cartonQty:0,registeredAt:Date.now()});
+            });
+            next.barcodePool=demoBarcodes;
             ids.forEach((id,index)=>{
               const m=next.modules.find(v=>v.id===id);
               if(!m)return;
@@ -1356,6 +1508,17 @@
               m.styleCode=`M${100+Number(m.id.slice(2))}`;
               m.section=`Section ${((index)%4)+1}`;
               m.shift=index%2?'Shift B':'Shift A';
+              const demoBarcode=next.barcodePool.find(b=>b.id===`BC${String(index+1).padStart(3,'0')}`);
+              if(demoBarcode){
+                demoBarcode.status=phase===4?'IN_AGV':phase===5?'COMPLETED':'ASSIGNED';
+                demoBarcode.moduleId=id;
+                demoBarcode.section=m.section;
+                demoBarcode.shift=m.shift;
+                demoBarcode.productionOrder=`PO-DEMO-${String(index+1).padStart(3,'0')}`;
+                demoBarcode.lineItem=`LI-${index+1}`;
+                demoBarcode.cartonQty=100;
+                m.barcodeId=demoBarcode.id;m.productionOrder=demoBarcode.productionOrder;m.lineItem=demoBarcode.lineItem;m.cartonQty=100;
+              }
               const prior=m.status;
               if(phase===0){
                 m.status='YELLOW';m.packedQty=index%5===0?40:80;m.cutState='requested';m.aqlPassed=false;m.agvLifecycle='';
@@ -1381,6 +1544,11 @@
               const label=['Cut/RM request','Packed to 100 pcs','AQL audit offered','AQL pass/fail decision','AGV dispatched','Returned to pool'][phase];
               const kind=phase===0?'CUT_REQUESTED':phase===1?'AGV_EN_ROUTE':phase===2?'AQL_OFFER':phase===3?(m.status==='GREEN'?'AQL_PASS':'AQL_FAIL'):phase===4?'AGV_DISPATCH':'AGV_EN_ROUTE';
               const transitionKey=`${demoStep.current}:${id}:${kind}:${m.status}`;
+              if(phase===2||phase===4||phase===5){
+                const event={id:`demo-hour-${demoStep.current}-${id}`,shift:m.shift,section:m.section,hour:(index%8)+1,moduleId:id,barcodeId:m.barcodeId,type:kind,qty:100,at:Date.now()};
+                next.hourlyEvents=[event,...safeArray(next.hourlyEvents).filter(e=>e.id!==event.id)].slice(0,400);
+                persistHourlyEvents(next.hourlyEvents);
+              }
               if(cycleKeys.has(transitionKey)||demoTransitionLog.current.has(transitionKey)||prior===m.status&&phase!==4&&phase!==5)return;
               cycleKeys.add(transitionKey);
               demoTransitionLog.current.add(transitionKey);
@@ -1397,6 +1565,7 @@
               flowState[shift]={status:count>0?'ACTIVE_FLOW':'ACTIVE_FLOW',arrivedCount:count,reason:'',updatedAt:Date.now()};
             });
             next.agvFlowState=flowState;
+            persistBarcodeState(next.barcodePool,next.barcodeShiftStarts||{});
             const dispatchCount=next.agvBatches.filter(b=>b.status==='En Route to FG Store').length;
             if(dispatchCount>0&&arriving===0)next.agvBatches=next.agvBatches.map(b=>({...b,status:'Returned to Pool'}));
             demoTransitionLog.current=cycleKeys;
