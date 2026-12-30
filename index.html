@@ -124,6 +124,37 @@
     const dailyTargetStorageKey='smartCartonDailyTargets';
     const barcodeStorageKey='smartCartonBarcodes';
     const hourlyStorageKey='smartCartonHourlyEvents';
+    const packingStorageKey='smartCartonPackingLists';
+    function loadPackingLists() {
+      try{
+        const saved=JSON.parse(localStorage.getItem(packingStorageKey)||'[]');
+        return Array.isArray(saved)?saved:[];
+      }catch{return [];}
+    }
+    function persistPackingLists(items) {
+      try{localStorage.setItem(packingStorageKey,JSON.stringify(Array.isArray(items)?items:[]));}catch{}
+    }
+    function barcodeStickerDataUrl(barcode) {
+      const canvas=document.createElement('canvas');
+      canvas.width=720;canvas.height=280;
+      const ctx=canvas.getContext('2d');
+      if(!ctx)return '';
+      ctx.fillStyle='#ffffff';ctx.fillRect(0,0,canvas.width,canvas.height);
+      ctx.fillStyle='#111827';ctx.font='bold 30px Arial';ctx.textAlign='center';ctx.fillText(String(barcode.id||'BARCODE'),360,42);
+      ctx.font='16px Arial';ctx.fillText(`PO ${barcode.productionOrder||'-'}  •  Line ${barcode.lineItem||'-'}  •  Qty ${barcode.cartonQty||0}`,360,72);
+      ctx.fillText(new Date(barcode.generatedAt||Date.now()).toLocaleString(),360,248);
+      const code=String(barcode.id||'BC').split('').reduce((n,c)=>n+c.charCodeAt(0),0);
+      let x=70;
+      for(let i=0;i<56;i++){
+        const width=((code+i*17)%3)+1;
+        ctx.fillStyle=i%2===0?'#111827':'#ffffff';
+        ctx.fillRect(x,92,width*3,112);
+        x+=width*3+3;
+      }
+      ctx.strokeStyle='#111827';ctx.strokeRect(68,90,584,116);
+      ctx.font='bold 18px monospace';ctx.fillStyle='#111827';ctx.fillText(String(barcode.id||''),360,228);
+      return canvas.toDataURL('image/png');
+    }
     function loadBarcodeState() {
       try{
         const saved=JSON.parse(localStorage.getItem(barcodeStorageKey)||'{}');
@@ -244,7 +275,9 @@
         requests:[], breakdowns:[], notifications:[], auditLogs:[],
         barcodePool:loadBarcodeState().pool,
         barcodeShiftStarts:loadBarcodeState().shiftStarts,
+        barcodeRequests:[],
         hourlyEvents:loadHourlyEvents(),
+        packingLists:loadPackingLists(),
         completedActions:[],
         agvFlowState:loadAgvFlowState(),
         defects:{},
@@ -276,6 +309,10 @@
       BARCODE_ASSIGNED:['TRAVELER','MODULE_TL'],
       BARCODE_AQL_REQUEST:['QUALITY_AQL','TRAVELER','MODULE_TL'],
       BARCODE_OFFER_TO_TRAVELER:['TRAVELER','MODULE_TL'],
+      BARCODE_REQUEST:['TRAVELER','MANAGEMENT'],
+      PACKING_LIST_REQUEST:['TRAVELER','MANAGEMENT'],
+      PACKING_LIST_SENT:['MODULE_TL','MANAGEMENT'],
+      UNABLE_TO_SEND:['MODULE_TL','MANAGEMENT'],
       BREAKDOWN_REPORTED:['MECHANIC'],
       BONDING_REPORTED:['BONDING'],
       SAW_REPORTED:['SAW'],
@@ -614,7 +651,7 @@
         <button type="button" class=${'btn '+(autoDemo?'!bg-cyan-700 !border-cyan-300':'')} aria-pressed=${autoDemo} onClick=${()=>setAutoDemo(v=>!v)}>
           ${autoDemo?'Auto Demo: ON':'Auto Demo: OFF'}
         </button>
-        <button class="btn" onClick=${()=>{setAutoDemo(false);try{localStorage.removeItem('smartCartonAqlState');localStorage.removeItem(agvStorageKey);localStorage.removeItem(completedStorageKey);localStorage.removeItem(dailyTargetStorageKey);localStorage.removeItem(barcodeStorageKey);localStorage.removeItem(hourlyStorageKey);localStorage.removeItem('smartCartonReadState')}catch{}setS(initialState());setToasts([]);setShiftFilter('All Shifts');setWho(null)}}><${I.RotateCcw}/>Reset Demo</button>
+        <button class="btn" onClick=${()=>{setAutoDemo(false);try{localStorage.removeItem('smartCartonAqlState');localStorage.removeItem(agvStorageKey);localStorage.removeItem(completedStorageKey);localStorage.removeItem(dailyTargetStorageKey);localStorage.removeItem(barcodeStorageKey);localStorage.removeItem(hourlyStorageKey);localStorage.removeItem(packingStorageKey);localStorage.removeItem('smartCartonReadState')}catch{}setS(initialState());setToasts([]);setShiftFilter('All Shifts');setWho(null)}}><${I.RotateCcw}/>Reset Demo</button>
       </header>`;
     }
 
@@ -688,6 +725,7 @@
       const [productionOrder,setProductionOrder]=useState('');
       const [lineItem,setLineItem]=useState('');
       const [cartonQty,setCartonQty]=useState(0);
+      const [salesOrder,setSalesOrder]=useState('');
       const [qcoReason,setQcoReason]=useState('Style Change');
       const [qcoOther,setQcoOther]=useState('');
       const [selected,setSelected]=useState([]);
@@ -731,11 +769,19 @@
         setDailyTargetQty(value);
         setTargetSaved(true);
       };
+      const packingRequestSubmitted=isCompleted(s,who.shift,m.id,'PACKING_LIST_REQUEST');
+      const requestPackingList=()=>{
+        if(!salesOrder.trim()||!productionOrder.trim())return;
+        const request={id:`pack-${Date.now()}-${m.id}`,shift:who.shift,moduleId:m.id,section:m.section,salesOrder:salesOrder.trim(),productionOrder:productionOrder.trim(),status:'PENDING',createdAt:Date.now(),fileDataUrl:'',fileName:'',unableReason:''};
+        markCompleted(setS,who.shift,m.id,'PACKING_LIST_REQUEST');
+        action('PACKING_LIST_REQUEST','packing list requested',n=>{n.packingLists=[request,...safeArray(n.packingLists)].slice(0,500);persistPackingLists(n.packingLists);},`Sales Order ${request.salesOrder} • PO ${request.productionOrder}`,m.id);
+      };
       const dispatchedQty=Math.max(0,Number(m.dispatchedQty)||0);
       const dispatchedCartons=Math.max(0,Number(m.dispatchedCartons)||0);
       const inLinePendingQty=Math.max(0,(Number(m.packedQty)||0)-(Number(m.dispatchedQty)||0));
       const remainingTargetQty=Math.max(0,(Number(m.dailyTargetQty)||0)-dispatchedQty);
       const linkedBarcode=safeArray(s?.barcodePool).find(b=>b.id===m.barcodeId);
+      const barcodeRequestSent=isCompleted(s,who.shift,m.id,'BARCODE_REQUEST');
       const assignBarcode=()=>{
         const available=safeArray(s?.barcodePool).find(b=>b.shift===who.shift&&b.status==='AVAILABLE');
         if(!available){
@@ -747,13 +793,24 @@
         const qty=Math.max(1,Math.floor(Number(cartonQty)||0));
         if(!po||!li||qty<1)return;
         setS(p=>{
-          const pool=safeArray(p.barcodePool).map(b=>b.id===available.id?{...b,status:'ASSIGNED',moduleId:m.id,section:m.section,productionOrder:po,lineItem:li,cartonQty:qty,shift:who.shift,assignedAt:Date.now()}:b);
+          const pool=safeArray(p.barcodePool).map(b=>b.id===available.id?{...b,status:'ASSIGNED_TO_MODULE',moduleId:m.id,section:m.section,productionOrder:po,lineItem:li,cartonQty:qty,shift:who.shift,assignedAt:Date.now()}:b);
+          const assigned=pool.find(b=>b.id===available.id);
+          if(assigned)assigned.barcodeDataUrl=barcodeStickerDataUrl(assigned);
           persistBarcodeState(pool,p.barcodeShiftStarts||{});
           const events=safeArray(p.hourlyEvents);
           persistHourlyEvents(events);
           return {...p,barcodePool:pool,modules:safeArray(p.modules).map(v=>v.id===m.id?({...v,barcodeId:available.id,productionOrder:po,lineItem:li,cartonQty:qty,packedQty:qty>100?100:qty,status:'BLUE'}):v)};
         });
         action('BARCODE_ASSIGNED',`${available.id} assigned to ${m.id}`,n=>{},`PO ${po} • Line Item ${li} • Qty ${qty}`,m.id);
+      };
+      const requestBarcode=()=>{
+        const po=productionOrder.trim();
+        const li=lineItem.trim();
+        const qty=Math.max(1,Math.floor(Number(cartonQty)||0));
+        if(!po||!li||qty<1)return;
+        const request={id:`br-${Date.now()}-${m.id}`,shift:who.shift,moduleId:m.id,section:m.section,productionOrder:po,lineItem:li,cartonQty:qty,status:'PENDING',createdAt:Date.now()};
+        markCompleted(setS,who.shift,m.id,'BARCODE_REQUEST');
+        action('BARCODE_REQUEST',`barcode sticker requested for ${m.id}`,n=>{n.barcodeRequests=[request,...safeArray(n.barcodeRequests)].slice(0,500)},`PO ${po} • Line Item ${li} • Qty ${qty}`,m.id);
       };
 
       const sendTraveler=(option)=>{
@@ -787,13 +844,24 @@
         </section>
         <section class="glass card p-4 space-y-3">
           <div class="flex items-end gap-3"><div class="mr-auto"><div class="text-xs tracking-[.22em] text-cyan-300">BARCODE-LINKED CARTON REQUEST</div><h2 class="text-2xl">Production Order / Line Item</h2></div>${linkedBarcode&&h`<span class="submitted-pill">${linkedBarcode.id} • ${linkedBarcode.status}</span>`}</div>
+          ${linkedBarcode?.barcodeDataUrl&&h`<img class="w-full max-w-md rounded border border-slate-700 bg-white" alt=${`Barcode ${linkedBarcode.id} sticker`} src=${linkedBarcode.barcodeDataUrl}/>`}
           <div class="grid md:grid-cols-3 gap-3">
             <label class="text-xs text-slate-400">PRODUCTION ORDER NO.<input class="control" value=${productionOrder} onInput=${e=>setProductionOrder(e.target.value)} placeholder="Enter PO" /></label>
             <label class="text-xs text-slate-400">LINE ITEM NO.<input class="control" value=${lineItem} onInput=${e=>setLineItem(e.target.value)} placeholder="Enter line item" /></label>
             <label class="text-xs text-slate-400">CARTON QTY<input class="control" type="number" min="1" value=${cartonQty} onInput=${e=>setCartonQty(Math.max(0,Math.floor(Number(e.target.value)||0)))} /></label>
           </div>
-          <button class=${'btn w-full '+(m.barcodeId?'submitted-action':'')} disabled=${!!m.barcodeId||!productionOrder.trim()||!lineItem.trim()||cartonQty<1} onClick=${assignBarcode}>${m.barcodeId?'Barcode Assigned':'Assign Available Barcode'}</button>
+          <div class="flex gap-2"><button class=${'btn '+(barcodeRequestSent?'submitted-action':'')} disabled=${barcodeRequestSent||!productionOrder.trim()||!lineItem.trim()||cartonQty<1} onClick=${requestBarcode}>Request Barcode Sticker</button><button class=${'btn '+(m.barcodeId?'submitted-action':'')} disabled=${!!m.barcodeId||!productionOrder.trim()||!lineItem.trim()||cartonQty<1} onClick=${assignBarcode}>${m.barcodeId?'Barcode Assigned':'Assign Available Barcode'}</button>${barcodeRequestSent&&h`<span class="submitted-pill">Requested</span>`}</div>
           ${!safeArray(s?.barcodePool).some(b=>b.shift===who.shift&&b.status==='AVAILABLE')&&h`<div class="text-sm text-amber-300">No barcode available in pool</div>`}
+        </section>
+        <section class="glass card p-4 space-y-3">
+          <div class="text-xs tracking-[.22em] text-cyan-300">PACKING LIST REQUEST</div>
+          <h2 class="text-2xl">Sales Order / Production Order</h2>
+          <div class="grid md:grid-cols-2 gap-3">
+            <label class="text-xs text-slate-400">SALES ORDER NO.<input class="control" value=${salesOrder} onInput=${e=>{setSalesOrder(e.target.value);clearCompleted(setS,who.shift,m.id,['PACKING_LIST_REQUEST'])}} /></label>
+            <label class="text-xs text-slate-400">PRODUCTION ORDER NO.<input class="control" value=${productionOrder} onInput=${e=>{setProductionOrder(e.target.value);clearCompleted(setS,who.shift,m.id,['PACKING_LIST_REQUEST'])}} /></label>
+          </div>
+          <div class="flex items-center gap-2"><button class=${'btn '+(packingRequestSubmitted?'submitted-action':'')} disabled=${packingRequestSubmitted||!salesOrder.trim()||!productionOrder.trim()} onClick=${requestPackingList}>Request Packing List</button>${packingRequestSubmitted&&h`<span class="submitted-pill">Requested</span>`}</div>
+          ${safeArray(s?.packingLists).filter(r=>r.moduleId===m.id&&r.shift===who.shift).map(r=>h`<div key=${r.id} class="rounded-lg border border-slate-700 p-3 text-sm"><div><b>${r.salesOrder} • ${r.productionOrder}</b> • ${r.status}</div>${r.fileDataUrl&&h`<a class="text-cyan-300 underline" href=${r.fileDataUrl} target="_blank" rel="noopener">View Packing List</a>`}${r.unableReason&&h`<div class="text-amber-300">Unable to send: ${r.unableReason}</div>`}</div>`)}
         </section>
         <section class="glass card p-3" aria-label="Live AGV route strip">
           ${(()=>{
@@ -944,6 +1012,7 @@
       const [defect,setDefect]=useState('Stitching');
       const [other,setOther]=useState('');
       const [manualHour,setManualHour]=useState(1);
+      const [shiftStart,setShiftStart]=useState(s?.barcodeShiftStarts?.[who.shift]||'');
       const action=(kind,message,mutation,details='',critical=false,moduleId='')=>{
         const item=emit(setS,who,kind,message,mutation,details,moduleId,critical);notify(setToasts,item);
       };
@@ -993,6 +1062,7 @@
               <div class="glass card p-4 mt-2" style=${{borderTop:'1px solid rgba(148,163,184,.12)'}}>
                 <div class="flex items-center justify-between mb-3"><h3 class="text-xl font-bold">AQL Audit Decision</h3><span class="submitted-pill">${active?'Decision Ready':idle?'Idle / 0 pcs':'Submitted'}</span></div>
                 ${m.barcodeId&&h`<div class="text-xs text-cyan-300 mb-2">Barcode ${m.barcodeId} • PO ${m.productionOrder||'-'} • Line ${m.lineItem||'-'} • Qty ${m.cartonQty||0}</div>`}
+                ${safeArray(s?.barcodePool).find(b=>b.id===m.barcodeId)?.barcodeDataUrl&&h`<img class="mb-3 w-full max-w-md rounded border border-slate-700 bg-white" alt=${`Barcode ${m.barcodeId} sticker`} src=${safeArray(s?.barcodePool).find(b=>b.id===m.barcodeId).barcodeDataUrl}/>`}
                 <label class="block text-xs text-slate-400 mb-2">Defect Reason
                   <select class="control mt-1" value=${defect} onChange=${e=>setDefect(e.target.value)}>${['Stitching','Color Shading','Measurement','Missing Label','Stain/Oil','Other'].map(v=>h`<option key=${v}>${v}</option>`)}</select>
                 </label>
@@ -1017,6 +1087,15 @@
       const [barcodeInput,setBarcodeInput]=useState('');
       const [manualHour,setManualHour]=useState(1);
       const [shiftStart,setShiftStart]=useState(s?.barcodeShiftStarts?.[who.shift]||'');
+      const [barcodePreview,setBarcodePreview]=useState('');
+      const [barcodeFileName,setBarcodeFileName]=useState('');
+      const [cameraOn,setCameraOn]=useState(false);
+      const videoRef=useRef(null);
+      const cameraStream=useRef(null);
+      const detectorTimer=useRef(null);
+      const [selectedStickerBarcode,setSelectedStickerBarcode]=useState('');
+      const [packingFile,setPackingFile]=useState({});
+      const [unableReason,setUnableReason]=useState('');
       const liveFlow=s?.agvFlowState?.[who.shift]||{status:'ACTIVE_FLOW',arrivedCount:0,reason:'',updatedAt:null};
       const arrivalSubmitted=isCompleted(s,who.shift,arrivalModule,'AGV_ARRIVAL');
       const holdSubmitted=isCompleted(s,who.shift,arrivalModule,'AGV_BUSY_HOLD');
@@ -1030,12 +1109,61 @@
         if(!ids.length)return;
         setS(p=>{
           const existing=new Set(safeArray(p.barcodePool).map(b=>b.id));
-          const pool=[...safeArray(p.barcodePool),...ids.filter(id=>!existing.has(id)).map(id=>({id,status:'AVAILABLE',shift:who.shift,moduleId:'',section:'',productionOrder:'',lineItem:'',cartonQty:0,registeredAt:Date.now()}))];
+          const pool=[...safeArray(p.barcodePool),...ids.filter(id=>!existing.has(id)).map(id=>({id,status:'AVAILABLE',shift:who.shift,moduleId:'',section:'',productionOrder:'',lineItem:'',cartonQty:0,barcodeDataUrl:barcodeStickerDataUrl({id,productionOrder:'-',lineItem:'-',cartonQty:0,generatedAt:Date.now()}),barcodeSource:'MANUAL',registeredAt:Date.now()}))];
           persistBarcodeState(pool,p.barcodeShiftStarts||{});
           return {...p,barcodePool:pool};
         });
         action('BARCODE_REGISTERED',`${ids.length} barcode${ids.length===1?'':'s'} registered`,n=>{},`Barcodes: ${ids.join(', ')}`,false,'');
         setBarcodeInput('');
+      };
+      const readPackingFile=(requestId,file)=>{
+        if(!file)return;
+        const reader=new FileReader();
+        reader.onload=()=>setPackingFile(v=>({...v,[requestId]:{dataUrl:String(reader.result||''),name:file.name}}));
+        reader.readAsDataURL(file);
+      };
+      const fulfillBarcodeRequest=request=>{
+        const id=selectedStickerBarcode.trim();
+        if(!id)return;
+        setS(p=>{
+          const existing=safeArray(p.barcodePool).find(b=>b.id===id);
+          const sticker=existing||{id,status:'AVAILABLE',shift:who.shift,registeredAt:Date.now()};
+          sticker.status='ASSIGNED_TO_MODULE';
+          sticker.moduleId=request.moduleId;
+          sticker.section=request.section;
+          sticker.shift=request.shift;
+          sticker.productionOrder=request.productionOrder;
+          sticker.lineItem=request.lineItem;
+          sticker.cartonQty=request.cartonQty;
+          sticker.generatedAt=Date.now();
+          sticker.barcodeDataUrl=barcodeStickerDataUrl(sticker);
+          sticker.uploadPreview=barcodePreview||'';
+          const pool=[...safeArray(p.barcodePool).filter(b=>b.id!==id),sticker];
+          const barcodeRequests=safeArray(p.barcodeRequests).map(r=>r.id===request.id?({...r,status:'FULFILLED',barcodeId:id,fulfilledAt:Date.now()}):r);
+          persistBarcodeState(pool,p.barcodeShiftStarts||{});
+          const modules=safeArray(p.modules).map(m=>m.id===request.moduleId?({...m,barcodeId:id,productionOrder:request.productionOrder,lineItem:request.lineItem,cartonQty:request.cartonQty,packedQty:Math.min(100,request.cartonQty),status:'BLUE'}):m);
+          return {...p,barcodePool:pool,barcodeRequests,modules};
+        });
+        action('BARCODE_ASSIGNED',`${id} fulfilled for ${request.moduleId}`,n=>{},`PO ${request.productionOrder} • Line ${request.lineItem} • Qty ${request.cartonQty}`,request.moduleId);
+      };
+      const sendPackingList=request=>{
+        const file=packingFile[request.id];
+        if(!file?.dataUrl)return;
+        setS(p=>{
+          const packingLists=safeArray(p.packingLists).map(r=>r.id===request.id?({...r,status:'SENT',fileDataUrl:file.dataUrl,fileName:file.name,sentAt:Date.now(),unableReason:''}):r);
+          persistPackingLists(packingLists);
+          return {...p,packingLists};
+        });
+        action('PACKING_LIST_SENT',`packing list sent to ${request.moduleId}`,n=>{},`Sales Order ${request.salesOrder} • PO ${request.productionOrder}`,request.moduleId);
+      };
+      const holdPackingList=request=>{
+        if(!unableReason.trim())return;
+        setS(p=>{
+          const packingLists=safeArray(p.packingLists).map(r=>r.id===request.id?({...r,status:'UNABLE_TO_SEND',unableReason:unableReason.trim(),heldAt:Date.now()}):r);
+          persistPackingLists(packingLists);
+          return {...p,packingLists};
+        });
+        action('UNABLE_TO_SEND',`packing list cannot be sent for ${request.moduleId}`,n=>{},`Reason: ${unableReason.trim()}`,request.moduleId);
       };
       const setFlowStatus=(status,reason='',nextCount=arrivedCount)=>{
         setS(p=>{
@@ -1044,6 +1172,61 @@
           return {...p,agvFlowState:flowState};
         });
       };
+      const readStickerFile=e=>{
+        const file=e.target.files?.[0];
+        if(!file)return;
+        const reader=new FileReader();
+        reader.onload=()=>{
+          setBarcodePreview(String(reader.result||''));
+          setBarcodeFileName(file.name);
+        };
+        reader.readAsDataURL(file);
+      };
+      const toggleCamera=async()=>{
+        if(cameraOn){
+          cameraStream.current?.getTracks().forEach(t=>t.stop());
+          cameraStream.current=null;
+            clearInterval(detectorTimer.current);
+            detectorTimer.current=null;
+          setCameraOn(false);
+          return;
+        }
+        if(!navigator.mediaDevices?.getUserMedia){notify(setToasts,{id:`camera-${Date.now()}`,message:'Camera is unavailable; use manual barcode entry or upload.',critical:true});return;}
+        try{
+          const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}});
+          cameraStream.current=stream;
+          setCameraOn(true);
+          setTimeout(()=>{
+            if(videoRef.current){videoRef.current.srcObject=stream;videoRef.current.play().catch(()=>{});}
+          },0);
+          if('BarcodeDetector' in window){
+            const detector=new window.BarcodeDetector({formats:['ean_13','ean_8','code_128','qr_code','upc_a','upc_e']});
+            const canvas=document.createElement('canvas');
+            detectorTimer.current=setInterval(async()=>{
+              if(!videoRef.current||videoRef.current.readyState<2)return;
+              canvas.width=videoRef.current.videoWidth||640;
+              canvas.height=videoRef.current.videoHeight||480;
+              const ctx=canvas.getContext('2d');
+              if(!ctx)return;
+              ctx.drawImage(videoRef.current,0,0,canvas.width,canvas.height);
+              try{
+                const hits=await detector.detect(canvas);
+                if(hits?.[0]?.rawValue){
+                  setBarcodeInput(v=>v?v:`${hits[0].rawValue}`);
+                  clearInterval(detectorTimer.current);
+                  detectorTimer.current=null;
+                  cameraStream.current?.getTracks().forEach(t=>t.stop());
+                  cameraStream.current=null;
+                  setCameraOn(false);
+                }
+              }catch{}
+            },750);
+          }
+        }catch{
+          notify(setToasts,{id:`camera-${Date.now()}`,message:'Camera permission unavailable; use manual entry or upload.',critical:true});
+        }
+      };
+      useEffect(()=>()=>{cameraStream.current?.getTracks().forEach(t=>t.stop());clearInterval(detectorTimer.current);},[]);
       const logArrival=()=>{
         const count=Math.max(0,Math.floor(Number(arrivedCount)||0));
         markCompleted(setS,who.shift,arrivalModule||'','AGV_ARRIVAL');
@@ -1101,6 +1284,17 @@
       return h`<div class="space-y-4">
         <section class="glass card p-4 space-y-3" aria-label="Traveler barcode pool">
           <div class="flex items-end gap-3"><div class="mr-auto"><div class="text-xs tracking-[.22em] text-cyan-300">TRAVELER BARCODE POOL</div><h2 class="text-2xl">${who.shift} • Available Cartons</h2></div><span class="submitted-pill">${safeArray(s?.barcodePool).filter(b=>b.shift===who.shift&&b.status==='AVAILABLE').length} AVAILABLE</span></div>
+          <div class="grid md:grid-cols-2 gap-3">
+            <div class="rounded-lg border border-slate-700 p-3">
+              <div class="text-sm font-bold mb-2">Camera / Scan</div>
+              <video ref=${videoRef} class="w-full max-h-48 rounded bg-slate-950" playsinline muted></video>
+              <button class=${'btn mt-2 '+(cameraOn?'submitted-action':'')} onClick=${toggleCamera}>${cameraOn?'Stop Camera':'Scan via Camera'}</button>
+            </div>
+            <label class="text-xs text-slate-400 rounded-lg border border-slate-700 p-3">UPLOAD BARCODE IMAGE / PDF
+              <input class="control mt-2" type="file" accept="image/*,.pdf" onChange=${readStickerFile}/>
+              ${barcodePreview&&h`<div class="mt-2">${barcodeFileName?.toLowerCase().endsWith('.pdf')?h`<iframe class="w-full h-48" src=${barcodePreview} title="Barcode sticker PDF"></iframe>`:h`<img class="w-full max-h-48 object-contain rounded bg-white" alt="Uploaded barcode sticker" src=${barcodePreview}/>`}</div>`}
+            </label>
+          </div>
           <label class="text-xs text-slate-400">SCAN / PASTE ONE OR MORE BARCODE IDs
             <textarea class="control" rows="2" placeholder="BC001, BC002&#10;or paste multiple IDs" value=${barcodeInput} onInput=${e=>setBarcodeInput(e.target.value)}></textarea>
           </label>
@@ -1109,6 +1303,28 @@
             <table class="w-full text-sm border-collapse"><thead><tr class="border-b border-slate-700">${['Barcode','Status','Module','Section','PO','Line Item','Qty'].map(v=>h`<th key=${v} class="text-left p-2">${v}</th>`)}</tr></thead><tbody>${safeArray(s?.barcodePool).filter(b=>b.shift===who.shift).map(b=>h`<tr key=${b.id} class="border-b border-slate-700/60"><td class="p-2 font-bold">${b.id}</td><td class="p-2">${b.status}</td><td class="p-2">${b.moduleId||'-'}</td><td class="p-2">${b.section||'-'}</td><td class="p-2">${b.productionOrder||'-'}</td><td class="p-2">${b.lineItem||'-'}</td><td class="p-2">${b.cartonQty||0}</td></tr>`)}</tbody></table>
             ${safeArray(s?.barcodePool).filter(b=>b.shift===who.shift).length===0&&h`<p class="text-slate-400 py-3">No barcodes registered for this shift.</p>`}
           </div>
+          <div class="border-t border-slate-700 pt-3 space-y-2">
+            <div class="text-sm font-bold">Pending Barcode Requests</div>
+            <label class="text-xs text-slate-400">SELECT / ENTER BARCODE ID<input class="control" value=${selectedStickerBarcode} onInput=${e=>setSelectedStickerBarcode(e.target.value)} placeholder="BC001" /></label>
+            ${safeArray(s?.barcodeRequests).filter(r=>r.shift===who.shift&&r.status==='PENDING').map(r=>h`<div key=${r.id} class="flex flex-wrap items-center gap-2 rounded-lg border border-slate-700 p-3"><div class="mr-auto"><b>${r.moduleId}</b> • ${r.section||'Section'} • PO ${r.productionOrder} • Line ${r.lineItem} • Qty ${r.cartonQty}</div><button class=${'btn '+(!selectedStickerBarcode.trim()?'submitted-action':'')} disabled=${!selectedStickerBarcode.trim()} onClick=${()=>fulfillBarcodeRequest(r)}>Fulfill & Share Sticker</button></div>`)}
+            ${safeArray(s?.barcodeRequests).filter(r=>r.shift===who.shift&&r.status==='PENDING').length===0&&h`<p class="text-slate-400">No pending barcode requests.</p>`}
+          </div>
+        </section>
+        <section class="glass card p-4 space-y-3" aria-label="Packing list requests">
+          <div class="text-xs tracking-[.22em] text-cyan-300">PACKING LIST REQUESTS</div>
+          <h2 class="text-2xl">${who.shift} • Pending Files</h2>
+          ${safeArray(s?.packingLists).filter(r=>r.shift===who.shift&&r.status==='PENDING').map(r=>h`<div key=${r.id} class="rounded-lg border border-slate-700 p-3 space-y-3">
+            <div><b>${r.moduleId}</b> • ${r.shift} • ${r.section||'Section'}</div>
+            <div class="text-sm">Sales Order <b>${r.salesOrder}</b> • Production Order <b>${r.productionOrder}</b></div>
+            <label class="text-xs text-slate-400">UPLOAD PACKING LIST (PDF OR IMAGE)
+              <input class="control mt-1" type="file" accept="image/*,.pdf" onChange=${e=>readPackingFile(r.id,e.target.files?.[0])}/>
+            </label>
+            ${packingFile[r.id]?.dataUrl&&h`<div class="text-xs text-cyan-300">Selected: ${packingFile[r.id].name}</div>`}
+            <div class="flex flex-wrap gap-2"><button class=${'btn '+(!packingFile[r.id]?.dataUrl?'submitted-action':'')} disabled=${!packingFile[r.id]?.dataUrl} onClick=${()=>sendPackingList(r)}>Send Packing List</button></div>
+            <div class="flex gap-2"><input class="control" placeholder="Unable to send reason" value=${unableReason} onInput=${e=>setUnableReason(e.target.value)}/><button class=${'btn '+(!unableReason.trim()?'submitted-action':'!bg-rose-700')} disabled=${!unableReason.trim()} onClick=${()=>holdPackingList(r)}>Cannot Send / Hold</button></div>
+          </div>`)}
+          ${safeArray(s?.packingLists).filter(r=>r.shift===who.shift&&r.status==='PENDING').length===0&&h`<p class="text-slate-400">No pending packing list requests.</p>`}
+          ${safeArray(s?.packingLists).filter(r=>r.shift===who.shift&&r.status!=='PENDING').map(r=>h`<div key=${r.id} class="text-xs text-slate-400">${r.moduleId} • ${r.salesOrder} • ${r.productionOrder} • ${r.status}${r.unableReason?' • '+r.unableReason:''}</div>`)}
         </section>
         <section class="glass card p-4 space-y-3" aria-label="Traveler AGV control panel">
           <div class="flex flex-wrap items-end gap-3">
@@ -1150,7 +1366,7 @@
             ${ready.map(r=>h`<div key=${r.id} class="mt-3 flex items-center gap-3 border-t border-slate-700/60 pt-3"><div class="mr-auto"><b>${r.moduleId}</b> ${r.text}<div class="text-xs text-slate-400">${r.shift}</div></div><div class="flex items-center gap-2"><button class=${'btn '+(r.status==='Delivered'?'submitted-action':'')} disabled=${r.status==='Delivered'} onClick=${()=>deliver(r)}>Delivered to Module</button>${r.status==='Delivered'&&h`<span class="submitted-pill">Delivered</span>`}</div></div>`)}
           </section>
           <section class="glass card p-4"><div class="text-xs tracking-[.25em] text-sky-400">AGV DISPATCH</div><h2 class="text-2xl">Multi-Module Batch</h2>
-            ${green.map(m=>h`<label key=${m.id} class="flex items-center gap-3 py-2"><input type="checkbox" class="w-5 h-5" checked=${selected.includes(m.id)} onChange=${()=>setSelected(selected.includes(m.id)?selected.filter(v=>v!==m.id):[...selected,m.id])}/><span><b>${m.id}</b> ${m.brand} • ${m.styleCode}</span></label>`)}
+            ${green.map(m=>h`<label key=${m.id} class="flex items-start gap-3 py-2"><input type="checkbox" class="w-5 h-5 mt-1" checked=${selected.includes(m.id)} onChange=${()=>setSelected(selected.includes(m.id)?selected.filter(v=>v!==m.id):[...selected,m.id])}/><span class="min-w-0"><b>${m.id}</b> ${m.brand} • ${m.styleCode}<span class="block text-xs text-cyan-300">${m.barcodeId||'No barcode'} • PO ${m.productionOrder||'-'} • Qty ${m.cartonQty||0}</span>${safeArray(s?.barcodePool).find(b=>b.id===m.barcodeId)?.barcodeDataUrl&&h`<img class="mt-2 w-48 rounded border border-slate-700 bg-white" alt=${`Barcode ${m.barcodeId} sticker`} src=${safeArray(s?.barcodePool).find(b=>b.id===m.barcodeId).barcodeDataUrl}/>`}</span></label>`)}
             ${green.length===0&&h`<p class="text-slate-400 mt-3">No GREEN modules available.</p>`}
             <div class="flex items-center gap-2 mt-3"><button class=${'btn w-full '+(!selected.length?'submitted-action':'!bg-green-700')} disabled=${!selected.length} onClick=${dispatch}>Dispatch AGV Batch</button>${batchStatus&&h`<span class="submitted-pill">${batchStatus.includes('Returned')?'Returned':'Dispatched'}</span>`}</div>
           </section>
@@ -1467,6 +1683,7 @@
         try{localStorage.removeItem(dailyTargetStorageKey)}catch{}
         try{localStorage.removeItem(barcodeStorageKey)}catch{}
         try{localStorage.removeItem(hourlyStorageKey)}catch{}
+        try{localStorage.removeItem(packingStorageKey)}catch{}
         try{localStorage.removeItem('smartCartonReadState')}catch{}
         setS(initialState());
         setToasts([]);
